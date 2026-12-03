@@ -1,65 +1,20 @@
-const activeQueueKey = 'queuesmart-active-queue';
 const servicesKey = 'queuesmart-services';
 const servicesUpdatedEvent = 'queuesmart-services-updated';
 
 export const priorityLevels = ['low', 'medium', 'high'];
 
-export const defaultServices = [
-  {
-    id: 'student-services',
-    name: 'Student Services',
-    description: 'Enrollment questions, transcript requests, and general campus support.',
-    priority: 'medium',
-    location: 'Campus Center · Room 104',
-    category: 'Campus support',
-    averageMinutes: 4,
-    openUntil: '5:00 PM',
-    isOpen: true,
-    queue: [],
-    served: [],
-  },
-  {
-    id: 'it-help-desk',
-    name: 'IT Help Desk',
-    description: 'Password resets, Wi-Fi access, and laptop troubleshooting.',
-    priority: 'high',
-    location: 'Library · First floor',
-    category: 'Technology',
-    averageMinutes: 6,
-    openUntil: '6:00 PM',
-    isOpen: true,
-    queue: [],
-    served: [],
-  },
-  {
-    id: 'financial-aid',
-    name: 'Financial Aid Office',
-    description: 'Scholarship paperwork, loan counseling, and payment plans.',
-    priority: 'low',
-    location: 'Welcome Center · Room 210',
-    category: 'Campus support',
-    averageMinutes: 8,
-    openUntil: '4:00 PM',
-    isOpen: false,
-    queue: [],
-    served: [],
-  },
-];
-
 function normalizeService(service) {
+  const duration = Number(service.expectedDuration ?? service.averageMinutes);
   return {
     ...service,
     description: service.description || '',
     priority: priorityLevels.includes(service.priority) ? service.priority : 'medium',
-    averageMinutes: Number(service.averageMinutes) || 1,
+    averageMinutes: Number.isInteger(duration) && duration > 0 ? duration : 1,
+    expectedDuration: Number.isInteger(duration) && duration > 0 ? duration : 1,
     isOpen: service.isOpen !== false,
     queue: Array.isArray(service.queue) ? service.queue : [],
     served: Array.isArray(service.served) ? service.served : [],
   };
-}
-
-function cloneDefaults() {
-  return defaultServices.map(service => normalizeService(JSON.parse(JSON.stringify(service))));
 }
 
 export function loadServices() {
@@ -67,11 +22,9 @@ export function loadServices() {
     const value = JSON.parse(localStorage.getItem(servicesKey));
     if (Array.isArray(value)) return value.map(normalizeService);
   } catch {
-    // Fall through to the seeded demo services.
+    // Fall through to an empty local catalog.
   }
-  const seeded = cloneDefaults();
-  saveServices(seeded);
-  return seeded;
+  return [];
 }
 
 export function saveServices(services) {
@@ -85,9 +38,8 @@ export function subscribeToServices(callback) {
 }
 
 export function resetServices() {
-  const seeded = cloneDefaults();
-  saveServices(seeded);
-  return seeded;
+  saveServices([]);
+  return [];
 }
 
 export function findService(services, serviceId) {
@@ -100,16 +52,24 @@ export function waitingCount(service) {
 }
 
 export function estimateWait(service, position) {
-  return Math.max(0, position - 1) * (service?.averageMinutes || 0);
+  if (!Number.isSafeInteger(position) || position < 1) return 0;
+  const duration = service?.expectedDuration ?? service?.averageMinutes;
+  if (!Number.isSafeInteger(duration) || duration < 1) return 0;
+  const estimate = (position - 1) * duration;
+  return Number.isSafeInteger(estimate) ? estimate : 0;
 }
 
 export function queueWaitMinutes(service) {
-  return waitingCount(service) * (service?.averageMinutes || 0);
+  const duration = service?.expectedDuration ?? service?.averageMinutes;
+  if (!Number.isSafeInteger(duration) || duration < 1) return 0;
+  const estimate = waitingCount(service) * duration;
+  return Number.isSafeInteger(estimate) ? estimate : 0;
 }
 
-export function getActiveQueue() {
+export function getActiveQueue(userId) {
   try {
-    const value = JSON.parse(localStorage.getItem(activeQueueKey));
+    if (!userId) return null;
+    const value = JSON.parse(localStorage.getItem(`queuesmart-active-queue-${userId}`));
     if (!value?.serviceId || !value?.entryId) return null;
     return value;
   } catch {
@@ -117,9 +77,11 @@ export function getActiveQueue() {
   }
 }
 
-export function saveActiveQueue(queue) {
-  if (queue) localStorage.setItem(activeQueueKey, JSON.stringify(queue));
-  else localStorage.removeItem(activeQueueKey);
+export function saveActiveQueue(queue, userId) {
+  if (!userId) return;
+  const key = `queuesmart-active-queue-${userId}`;
+  if (queue) localStorage.setItem(key, JSON.stringify(queue));
+  else localStorage.removeItem(key);
 }
 
 export function statusForPosition(position) {

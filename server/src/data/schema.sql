@@ -123,6 +123,8 @@ CREATE TABLE IF NOT EXISTS queue_entries (
   position INTEGER CHECK (position IS NULL OR position >= 1),
   initial_position INTEGER NOT NULL CHECK (initial_position >= 1),
   joined_at TEXT NOT NULL,
+  service_started_at TEXT,
+  served_at TEXT,
   ended_at TEXT,
   CHECK ((status = 'waiting') = (position IS NOT NULL)),
   CHECK ((status = 'waiting') = (ended_at IS NULL))
@@ -140,6 +142,8 @@ CREATE TABLE IF NOT EXISTS queue_history (
   service_id TEXT NOT NULL,
   service_name TEXT NOT NULL,
   joined_at TEXT NOT NULL,
+  service_started_at TEXT,
+  served_at TEXT,
   ended_at TEXT NOT NULL,
   outcome TEXT NOT NULL CHECK (outcome IN ('served', 'left', 'removed')),
   position INTEGER NOT NULL CHECK (position >= 1)

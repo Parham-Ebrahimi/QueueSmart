@@ -137,3 +137,41 @@ export async function markAllNotificationsRead(userId, token) {
   const { notifications } = await apiRequest(`/users/${encodeURIComponent(userId)}/notifications/read-all`, { method: 'POST', token });
   return notifications;
 }
+
+function reportQuery(filters) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) query.set(key, value);
+  }
+  return query.toString();
+}
+
+export function getReportOverview(filters, token) {
+  return apiRequest(`/reports/overview?${reportQuery(filters)}`, { token });
+}
+
+export function getReportParticipation(filters, token) {
+  return apiRequest(`/reports/participation?${reportQuery(filters)}`, { token });
+}
+
+export function getReportServices(filters, token) {
+  return apiRequest(`/reports/services?${reportQuery(filters)}`, { token });
+}
+
+export async function exportReportCsv(filters, token) {
+  let response;
+  try {
+    response = await fetch(`/api/reports/export?${reportQuery(filters)}`, {
+      headers: { Accept: 'text/csv', Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', unreachableMessage);
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    if (data?.error) throw new ApiError(response.status, data.error.code, data.error.message, data.error.details);
+    throw new ApiError(response.status, 'NETWORK_ERROR', unreachableMessage);
+  }
+  return response.blob();
+}

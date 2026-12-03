@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, CalendarClock, CheckCircle2, ClipboardList, Info, LayoutDashboard, ListOrdered, LogOut, Menu, Settings2, Users, X } from 'lucide-react';
+import { BarChart3, Bell, CalendarClock, CheckCircle2, ClipboardList, Info, LayoutDashboard, ListOrdered, LogOut, Menu, Settings2, Users, X } from 'lucide-react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import Brand from './Brand.jsx';
 import { clearSession } from '../auth.js';
@@ -72,6 +72,7 @@ const userItems = [
 
 const adminItems = [
   { path: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { path: '/admin/reports', label: 'Reports', icon: BarChart3 },
   { path: '/admin/services', label: 'Services', icon: Settings2 },
   { path: '/admin/queues', label: 'Manage queues', icon: ListOrdered },
 ];

@@ -13,6 +13,7 @@ Notes from wiring the frontend to the Person 1–3 APIs and adding the notificat
 | Serve next, remove, reorder | admin queue routes |
 | History | `GET /api/users/:userId/history` |
 | Notifications | `GET /api/users/:userId/notifications` |
+| Admin reports | `GET /api/reports/overview`, `/participation`, `/services`, `/export` |
 
 The Vite dev server proxies `/api` to `http://127.0.0.1:4000`. Both `npm run dev` (repo root) and `npm start` (in `server/`) need to be running.
 
@@ -42,6 +43,12 @@ Service create / edit / open / close notices still stay in the browser. Those ar
 6. **Malformed IDs use the shared validation error.** Spaces or symbols in `:userId` / `:serviceId` return `400` with `details`, not `404`. The frontend always sends ids it got from the API.
 
 7. **No email or SMS.** Notices are JSON for the in-app center. They are also printed to the server log outside of tests.
+
+## Reporting and historical wait times
+
+The administrator-only Reports page reads participation, account profile names, and service data from SQLite. The reports support inclusive `startDate` / `endDate` (`YYYY-MM-DD`) and `serviceId` filters; CSV export uses the same filters and includes summary, participation, and service activity sections.
+
+The existing queue schema recorded `joined_at` and an end timestamp, but not when service actually began. Reporting adds nullable `service_started_at` and `served_at` columns to `queue_entries` and `queue_history`, with an additive startup migration for existing databases. Existing rows are left untouched; no timestamps are inferred from `ended_at`. Consequently, historical average actual waits remain unavailable until the queue-serving workflow records both timestamps. The queue workflow owner must set those fields at the real service-start and completion events and copy them into the corresponding history row. Reports exclude non-served, incomplete, malformed, or out-of-order timestamp records from actual waiting-time averages.
 
 ## Running tests
 

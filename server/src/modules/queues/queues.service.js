@@ -74,13 +74,21 @@ export function joinQueue(serviceId, user, { name, priority }) {
 
   const waiting = listWaitingEntries(serviceId);
   const index = insertionIndex(waiting, priority);
-  const entry = insertWaitingEntry({
-    serviceId,
-    userId: user.id,
-    name: name || user.email.split('@')[0],
-    priority,
-    position: index + 1,
-  });
+  let entry;
+  try {
+    entry = insertWaitingEntry({
+      serviceId,
+      userId: user.id,
+      name: name || user.email.split('@')[0],
+      priority,
+      position: index + 1,
+    });
+  } catch (error) {
+    if (error?.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE') {
+      throw ApiError.conflict('You are already waiting in a queue. Leave it before joining another.', undefined, 'ALREADY_IN_QUEUE');
+    }
+    throw error;
+  }
   const positioned = withPosition(entry, service, entry.position);
   notifyJoined(user, positioned, service);
   notifyAdminsOfJoin(positioned, service);

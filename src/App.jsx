@@ -3,6 +3,7 @@ import { AlertCircle, ArrowRight, Bell, Check, CheckCircle2, Clock3, Eye, EyeOff
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import AdminDashboardPage from './components/AdminDashboard.jsx';
 import AdminQueuePage from './components/AdminQueue.jsx';
+import AdminReports from './components/AdminReports.jsx';
 import AdminServicesPage from './components/AdminServices.jsx';
 import AppShell from './components/AppShell.jsx';
 import AccountSettings from './components/AccountSettings.jsx';
@@ -114,13 +115,14 @@ const pageContent = {
   '/user/settings': { title: 'Account settings', eyebrow: 'YOUR ACCOUNT', heading: 'Account settings', description: 'Manage your profile and password.' },
   '/user/history': { title: 'History', eyebrow: 'PAST VISITS', heading: 'Queue history', description: 'Every queue you have joined, with the date, service, and outcome.' },
   '/admin/dashboard': { title: 'Dashboard', eyebrow: 'ADMIN WORKSPACE', heading: 'Service overview', description: 'See activity across your organization at a glance.' },
+  '/admin/reports': { title: 'Reports', eyebrow: 'ADMIN WORKSPACE', heading: 'Reporting & analytics', description: 'Review queue participation and service activity using historical records.' },
   '/admin/services': { title: 'Services', eyebrow: 'ADMIN WORKSPACE', heading: 'Services', description: 'Create and manage the services your organization offers.' },
   '/admin/queues': { title: 'Manage queues', eyebrow: 'ADMIN WORKSPACE', heading: 'Queue management', description: 'Manage visitors and keep each service moving.' },
 };
 
 const statusLabels = { waiting: 'Waiting', 'almost-ready': 'Almost Ready', served: 'Served', removed: 'Removed' };
 
-function UserDashboard({ services, queue, onJoin, notifications, unreadCount, onMarkAllRead }) {
+function UserDashboard({ services, queue, onJoin, joiningServiceId, serverAvailable, notifications, unreadCount, onMarkAllRead }) {
   const active = queue && (queue.status === 'waiting' || queue.status === 'almost-ready') ? queue : null;
   const service = queue?.service || null;
   const openServices = services.filter(item => item.isOpen);
@@ -151,7 +153,7 @@ function UserDashboard({ services, queue, onJoin, notifications, unreadCount, on
             {services.slice(0, 4).map(item => {
               const alreadyJoined = active?.serviceId === item.id;
               const isClosed = !item.isOpen;
-              return <article className="service-preview" key={item.id}><span className="service-category">{item.category}</span><h3>{item.name}</h3><p><MapPin size={14} />{item.location}</p><span className="service-wait"><Clock3 size={14} />{waitingCount(item)} {waitingCount(item) === 1 ? 'person' : 'people'} waiting · ~{queueWaitMinutes(item)} min</span><button className={`service-preview-action ${alreadyJoined ? 'joined' : ''}`} onClick={() => !active && !isClosed && onJoin(item)} disabled={Boolean(active) || isClosed}>{alreadyJoined ? <><Check size={15} />In your queue</> : isClosed ? 'Closed' : active ? 'Leave current queue to join' : <>Join queue<ArrowRight size={15} /></>}</button></article>;
+              return <article className="service-preview" key={item.id}><span className="service-category">{item.category}</span><h3>{item.name}</h3><p><MapPin size={14} />{item.location}</p><span className="service-wait"><Clock3 size={14} />{waitingCount(item)} {waitingCount(item) === 1 ? 'person' : 'people'} waiting · ~{queueWaitMinutes(item)} min</span><button className={`service-preview-action ${alreadyJoined ? 'joined' : ''}`} onClick={() => !active && !isClosed && serverAvailable && onJoin(item)} disabled={!serverAvailable || Boolean(active) || isClosed || joiningServiceId === item.id}>{alreadyJoined ? <><Check size={15} />In your queue</> : isClosed ? 'Closed' : !serverAvailable ? 'Service unavailable' : active ? 'Leave current queue to join' : joiningServiceId === item.id ? 'Joining…' : <>Join queue<ArrowRight size={15} /></>}</button></article>;
             })}
           </div>
         </div>
@@ -168,7 +170,7 @@ function UserDashboard({ services, queue, onJoin, notifications, unreadCount, on
   );
 }
 
-function JoinQueuePage({ services, queue, onJoin, onLeave }) {
+function JoinQueuePage({ services, queue, onJoin, onLeave, joiningServiceId, serverAvailable }) {
   const active = queue && (queue.status === 'waiting' || queue.status === 'almost-ready') ? queue : null;
   if (!services.length) {
     return <div className="empty-state"><div className="empty-icon"><Users size={26} /></div><h2>No services available</h2><p>Services will appear here when an administrator adds them.</p></div>;
@@ -182,7 +184,7 @@ function JoinQueuePage({ services, queue, onJoin, onLeave }) {
         return (
           <article className="service-card" key={service.id}>
             <div className="service-card-main"><div className="service-tags"><span className="service-category">{service.category}</span><span className={`priority-pill ${service.priority}`}>{service.priority} priority</span></div><h2>{service.name}</h2><p><MapPin size={15} />{service.location}</p><p className="service-description">{service.description}</p><div className="service-meta"><span><Users size={15} />{waiting} {waiting === 1 ? 'person' : 'people'} waiting</span><span><Clock3 size={15} />~{queueWaitMinutes(service)} min wait</span><span><Timer size={15} />{service.averageMinutes} min per visit</span></div></div>
-            <div className="service-card-action"><span className={`open-status ${isClosed ? 'closed' : ''}`}><span />{isClosed ? 'Closed for now' : `Open until ${service.openUntil}`}</span>{alreadyJoined ? <div className="queue-card-actions"><button className="primary-button" disabled><Check size={17} />In your queue</button><button className="text-button danger" onClick={onLeave}>Leave queue</button></div> : <button className="primary-button" onClick={() => !isClosed && onJoin(service)} disabled={Boolean(active) || isClosed}>{isClosed ? 'Closed' : active ? 'Leave current queue to join' : 'Join queue'}{!active && !isClosed && <ArrowRight size={17} />}</button>}</div>
+            <div className="service-card-action"><span className={`open-status ${isClosed ? 'closed' : ''}`}><span />{isClosed ? 'Closed for now' : `Open until ${service.openUntil}`}</span>{alreadyJoined ? <div className="queue-card-actions"><button className="primary-button" disabled><Check size={17} />In your queue</button><button className="text-button danger" onClick={onLeave}>Leave queue</button></div> : <button className="primary-button" onClick={() => !isClosed && serverAvailable && onJoin(service)} disabled={!serverAvailable || Boolean(active) || isClosed || joiningServiceId === service.id}>{isClosed ? 'Closed' : !serverAvailable ? 'Service unavailable' : active ? 'Leave current queue to join' : joiningServiceId === service.id ? 'Joining…' : 'Join queue'}{serverAvailable && !active && !isClosed && joiningServiceId !== service.id && <ArrowRight size={17} />}</button>}</div>
           </article>
         );
       })}
@@ -237,11 +239,13 @@ function WorkspacePage({ session }) {
   const [services, setServices] = useState(() => loadServices());
   const [serviceApiError, setServiceApiError] = useState('');
   const [queueError, setQueueError] = useState('');
-  const [activeQueue, setActiveQueue] = useState(() => getActiveQueue());
+  const [activeQueue, setActiveQueue] = useState(() => getActiveQueue(session.id));
   const [activeEntry, setActiveEntry] = useState(null);
   const [profile, setProfile] = useState(() => getUserProfile(session.email));
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [joinMessage, setJoinMessage] = useState('');
+  const [joiningServiceId, setJoiningServiceId] = useState(null);
+  const joiningRef = useRef(null);
   const { notifications, unreadCount } = useNotifications(session);
   const queue = resolveQueue(services, activeQueue, activeEntry);
   const previousPosition = useRef(queue?.position ?? null);
@@ -273,6 +277,7 @@ function WorkspacePage({ session }) {
   async function refreshQueues() {
     const generation = queueGeneration.current;
     const views = await listQueues(session.token);
+    if (generation !== queueGeneration.current) return;
     syncNotifications(session).catch(() => {});
     mergeQueueViews(views);
     if (session.role !== 'user' || generation !== queueGeneration.current) return;
@@ -304,7 +309,6 @@ function WorkspacePage({ session }) {
     let cancelled = false;
     if (!serviceSyncRequest.current) {
       serviceSyncRequest.current = (async () => {
-        loadServices();
         return (await listServicesApi(session.token)).services;
       })();
     }
@@ -333,7 +337,7 @@ function WorkspacePage({ session }) {
     return () => clearInterval(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => saveActiveQueue(activeQueue), [activeQueue]);
+  useEffect(() => saveActiveQueue(activeQueue, session.id), [activeQueue, session.id]);
   useEffect(() => {
     let active = true;
     getProfile(session.token).then(({ profile: saved }) => {
@@ -364,14 +368,21 @@ function WorkspacePage({ session }) {
   const userPage = session.role === 'user';
 
   async function joinQueue(service) {
+    if (joiningRef.current) return;
+    joiningRef.current = service.id;
+    setJoiningServiceId(service.id);
     let entry;
     try {
       entry = await joinQueueApi(service.id, { name: profile.displayName }, session.token);
     } catch (error) {
       setQueueError(error.message);
       if (error.code === 'ALREADY_IN_QUEUE') refreshQueues().catch(() => {});
+      joiningRef.current = null;
+      setJoiningServiceId(null);
       return;
     }
+    joiningRef.current = null;
+    setJoiningServiceId(null);
     queueGeneration.current += 1;
     previousPosition.current = entry.position;
     setQueueError('');
@@ -505,13 +516,14 @@ function WorkspacePage({ session }) {
             : 'Services could not be loaded from the server. Check that the backend is running, then reload this page.'}
         </div>
       )}
-      {userPage && dashboard ? <UserDashboard services={services} queue={queue} onJoin={joinQueue} notifications={notifications} unreadCount={unreadCount} onMarkAllRead={() => markAllRead(session)} /> : null}
-      {userPage && location.pathname === '/user/join' ? <JoinQueuePage services={services} queue={queue} onJoin={joinQueue} onLeave={() => setLeaveConfirmOpen(true)} /> : null}
+      {userPage && dashboard ? <UserDashboard services={services} queue={queue} onJoin={joinQueue} joiningServiceId={joiningServiceId} serverAvailable={!serviceApiError && services.every(service => service.serverBacked)} notifications={notifications} unreadCount={unreadCount} onMarkAllRead={() => markAllRead(session)} /> : null}
+      {userPage && location.pathname === '/user/join' ? <JoinQueuePage services={services} queue={queue} onJoin={joinQueue} onLeave={() => setLeaveConfirmOpen(true)} joiningServiceId={joiningServiceId} serverAvailable={!serviceApiError && services.every(service => service.serverBacked)} /> : null}
       {userPage && location.pathname === '/user/status' ? <QueueStatusPage queue={queue} onRefresh={refreshQueueStatus} onLeave={() => setLeaveConfirmOpen(true)} onStartAnother={startAnotherQueue} joinMessage={joinMessage} /> : null}
       {userPage && location.pathname === '/user/history' ? <HistoryPage session={session} /> : null}
       {userPage && location.pathname === '/user/settings' ? <AccountSettings session={session} profile={profile} onProfileSaved={setProfile} /> : null}
       {userPage && leaveConfirmOpen && <div className="confirm-overlay"><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="leave-confirm-title"><h2 id="leave-confirm-title">Leave this queue?</h2><p>Your current place in this queue will be released. You can join another service afterward.</p><div><button type="button" className="text-button" onClick={() => setLeaveConfirmOpen(false)}>Keep my place</button><button type="button" className="primary-button confirm-leave-button" onClick={confirmLeaveQueue}>Leave queue</button></div></section></div>}
       {!userPage && dashboard ? <AdminDashboardPage services={services} onToggleService={toggleAdminService} notifications={notifications} unreadCount={unreadCount} onMarkAllRead={() => markAllRead(session)} /> : null}
+      {!userPage && location.pathname === '/admin/reports' ? <AdminReports session={session} /> : null}
       {!userPage && location.pathname === '/admin/services' ? <AdminServicesPage services={services} onSaveService={saveAdminService} onToggleService={toggleAdminService} onDeleteService={deleteAdminService} apiError={serviceApiError} /> : null}
       {!userPage && location.pathname === '/admin/queues' ? <AdminQueuePage services={services} onToggleService={toggleAdminService} onServeNext={serveNextVisitor} onRemoveVisitor={removeQueueVisitor} onMoveVisitor={moveQueueVisitor} /> : null}
     </AppShell>

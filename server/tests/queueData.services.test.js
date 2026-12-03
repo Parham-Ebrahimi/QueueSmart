@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultServices, loadServices } from '../../src/queueData.js';
+import { loadServices } from '../../src/queueData.js';
 
 function useMemoryStorage() {
   const values = new Map();
@@ -13,11 +13,11 @@ function useMemoryStorage() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('frontend service loading', () => {
-  it('initializes demo services only when no catalog has been saved yet', () => {
+  it('starts with an empty catalog until the backend provides services', () => {
     useMemoryStorage();
 
-    expect(loadServices()).toHaveLength(defaultServices.length);
-    expect(JSON.parse(localStorage.getItem('queuesmart-services'))).toHaveLength(defaultServices.length);
+    expect(loadServices()).toEqual([]);
+    expect(localStorage.getItem('queuesmart-services')).toBeNull();
   });
 
   it('keeps an intentionally empty catalog empty', () => {

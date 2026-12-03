@@ -15,8 +15,25 @@ export function getDatabase() {
     database = new DatabaseSync(path);
     database.exec('PRAGMA foreign_keys = ON');
     database.exec(readFileSync(fileURLToPath(new URL('./schema.sql', import.meta.url)), 'utf8'));
+    ensureReportingTimestampColumns(database);
   }
   return database;
+}
+
+function ensureReportingTimestampColumns(db) {
+  const columns = [
+    ['queue_entries', 'service_started_at'],
+    ['queue_entries', 'served_at'],
+    ['queue_history', 'service_started_at'],
+    ['queue_history', 'served_at'],
+  ];
+
+  for (const [table, column] of columns) {
+    const existing = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!existing.some(item => item.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+    }
+  }
 }
 
 export function closeDatabase() {
