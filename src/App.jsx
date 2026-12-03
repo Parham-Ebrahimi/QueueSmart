@@ -10,7 +10,7 @@ import AccountSettings from './components/AccountSettings.jsx';
 import Brand from './components/Brand.jsx';
 import FormField from './components/FormField.jsx';
 import HistoryPage from './components/History.jsx';
-import { createService as createServiceApi, deleteService as deleteServiceApi, getProfile, getQueueEntry, joinQueue as joinQueueApi, leaveQueue as leaveQueueApi, listQueues, listServices as listServicesApi, loginAccount, moveQueueEntry, registerAccount, removeQueueEntry, serveNextInQueue, updateService as updateServiceApi } from './api.js';
+import { createService as createServiceApi, deleteService as deleteServiceApi, getProfile, getQueueEntry, joinQueue as joinQueueApi, leaveQueue as leaveQueueApi, listQueues, listServices as listServicesApi, loginAccount, moveQueueEntry, registerAccount, removeQueueEntry, serveNextInQueue, startQueueService, updateService as updateServiceApi } from './api.js';
 import { getSession, saveSession, validateAuth } from './auth.js';
 import { addNotification, markAllRead, syncNotifications, useNotifications } from './notifications.js';
 import { applyQueueViews, createServiceId, findService, getActiveQueue, loadServices, queueWaitMinutes, resolveQueue, saveActiveQueue, saveServices, waitingCount } from './queueData.js';
@@ -128,6 +128,7 @@ function UserDashboard({ services, queue, onJoin, joiningServiceId, serverAvaila
   const openServices = services.filter(item => item.isOpen);
   const totalWaiting = services.reduce((total, item) => total + waitingCount(item), 0);
   const averageWait = openServices.length ? Math.round(openServices.reduce((total, item) => total + queueWaitMinutes(item), 0) / openServices.length) : 0;
+  const hasOpenQueue = openServices.some(item => waitingCount(item) > 0);
   const recent = notifications.slice(0, 4);
 
   return (
@@ -135,12 +136,12 @@ function UserDashboard({ services, queue, onJoin, joiningServiceId, serverAvaila
       <div className="overview-grid">
         <div className="overview-panel"><div className="panel-icon teal"><Users size={21} /></div><span>Open services</span><strong>{openServices.length}</strong><p>Services accepting queue entries right now.</p></div>
         <div className="overview-panel"><div className="panel-icon coral"><Clock3 size={21} /></div><span>People waiting</span><strong>{totalWaiting}</strong><p>Across all available services.</p></div>
-        <div className="overview-panel"><div className="panel-icon blue"><Bell size={21} /></div><span>Unread notifications</span><strong>{unreadCount}</strong><p>{averageWait ? `Average wait is about ${averageWait} min.` : 'No queues are waiting right now.'}</p></div>
+        <div className="overview-panel"><div className="panel-icon blue"><Bell size={21} /></div><span>Unread notifications</span><strong>{unreadCount}</strong><p>{hasOpenQueue ? `Average estimated wait is about ${averageWait} min.` : 'No open services have a line right now.'}</p></div>
       </div>
       {service && queue.status !== 'removed' ? (
         <section className="current-queue-card">
           <div className="current-queue-copy"><p className="eyebrow">YOUR CURRENT QUEUE</p><h2>{service.name}</h2><p><MapPin size={15} />{service.location}</p></div>
-          <div className="current-queue-position"><span>{queue.status === 'served' ? 'Queue status' : 'Your position'}</span><strong>{queue.status === 'served' ? <CheckCircle2 size={30} /> : `#${queue.position}`}</strong><small>{statusLabels[queue.status]}{active ? ` · about ${queue.waitMinutes} min` : ''}</small></div>
+          <div className="current-queue-position"><span>{queue.status === 'served' ? 'Queue status' : 'Your position'}</span><strong>{queue.status === 'served' ? <CheckCircle2 size={30} /> : `#${queue.position}`}</strong><small>{queue.serviceStartedAt ? 'In service' : statusLabels[queue.status]}{active && !queue.serviceStartedAt ? ` · about ${queue.waitMinutes} min` : ''}</small></div>
           <Link className="primary-button" to="/user/status">View queue status<ArrowRight size={17} /></Link>
         </section>
       ) : (
@@ -199,6 +200,7 @@ function QueueStatusPage({ queue, onRefresh, onLeave, onStartAnother, joinMessag
   const { service } = queue;
   const isServed = queue.status === 'served';
   const isRemoved = queue.status === 'removed';
+  const inService = Boolean(queue.serviceStartedAt);
   const finished = isServed || isRemoved;
   const progress = finished ? 100 : Math.round(((queue.initialPosition - queue.position) / queue.initialPosition) * 100);
   const ticket = `QS-${service.id.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase()}-${queue.initialPosition.toString().padStart(2, '0')}`;
@@ -206,22 +208,24 @@ function QueueStatusPage({ queue, onRefresh, onLeave, onStartAnother, joinMessag
     ? 'You’ve been served. Thanks for using QueueSmart — this visit has been added to your history.'
     : isRemoved
       ? 'An administrator removed you from this queue. You can join another service at any time.'
-      : queue.status === 'almost-ready'
-        ? 'Almost your turn. Please head to the service location now so you are ready when called.'
-        : 'Your position updates automatically every few seconds as people ahead of you are served.';
+      : inService
+        ? 'Your visit is in progress.'
+        : queue.status === 'almost-ready'
+          ? 'Almost your turn. Please head to the service location now so you are ready when called.'
+          : 'Your position updates automatically every few seconds as people ahead of you are served.';
 
   return (
     <>
     {joinMessage && <div className="queue-success-message" role="status"><CheckCircle2 size={17} />{joinMessage}</div>}
     <section className="queue-status-card">
-      <div className="queue-status-top"><div><span className={`queue-status-badge ${queue.status}`}><span />{statusLabels[queue.status]}</span><h2>{service.name}</h2><p><MapPin size={15} />{service.location}</p></div><div className="queue-ticket"><span>QUEUE TICKET</span><strong>{ticket}</strong></div></div>
+      <div className="queue-status-top"><div><span className={`queue-status-badge ${queue.status}`}><span />{inService ? 'In service' : statusLabels[queue.status]}</span><h2>{service.name}</h2><p><MapPin size={15} />{service.location}</p></div><div className="queue-ticket"><span>QUEUE TICKET</span><strong>{ticket}</strong></div></div>
       <div className="queue-status-stats"><div><span>Your position</span><strong>{finished ? statusLabels[queue.status] : `#${queue.position}`}</strong></div><div><span>Estimated wait</span><strong>{finished ? '0 min' : `~${queue.waitMinutes} min`}</strong></div><div><span>People ahead</span><strong>{finished ? '0' : Math.max(0, queue.position - 1)}</strong></div></div>
       <div className="queue-progress-heading"><span>Queue progress</span><span>{finished ? 'Complete' : `${Math.max(0, progress)}%`}</span></div><div className="queue-progress"><span style={{ width: `${Math.max(0, progress)}%` }} /></div>
       <ol className="status-timeline" aria-label="Status updates">
         <li className="done"><span /><strong>Joined</strong><small>{formatClock(queue.joinedAt)} · position #{queue.initialPosition}</small></li>
         <li className={queue.status === 'waiting' ? 'current' : 'done'}><span /><strong>Waiting</strong><small>{queue.status === 'waiting' ? `${Math.max(0, queue.position - 1)} ahead of you` : 'Moved through the line'}</small></li>
-        <li className={queue.status === 'almost-ready' ? 'current' : finished ? 'done' : ''}><span /><strong>Almost ready</strong><small>Head to {service.location.split('·')[0].trim()}</small></li>
-        <li className={isServed ? 'done' : isRemoved ? 'removed' : ''}><span /><strong>{isRemoved ? 'Removed' : 'Served'}</strong><small>{isServed ? 'Visit complete' : isRemoved ? 'Removed by an administrator' : 'Your turn at the counter'}</small></li>
+        <li className={finished || inService ? 'done' : queue.status === 'almost-ready' ? 'current' : ''}><span /><strong>Almost ready</strong><small>Head to {service.location.split('·')[0].trim()}</small></li>
+        <li className={isServed ? 'done' : isRemoved ? 'removed' : inService ? 'current' : ''}><span /><strong>{isRemoved ? 'Removed' : inService ? 'In service' : 'Served'}</strong><small>{isServed ? 'Visit complete' : isRemoved ? 'Removed by an administrator' : 'Your turn at the counter'}</small></li>
       </ol>
       <div className={`queue-status-note ${isServed ? 'served-note' : ''} ${isRemoved ? 'removed-note' : ''}`}><Info size={17} /><p>{note}</p></div>
       <div className="queue-status-actions">{finished ? <><Link className="primary-button" to="/user/dashboard">Back to dashboard<ArrowRight size={16} /></Link><button className="text-button" onClick={onStartAnother}>Join another queue</button></> : <><button className="primary-button" onClick={onRefresh}><RefreshCw size={16} />Refresh status</button><button className="text-button danger" onClick={onLeave}>Leave queue</button></>}</div>
@@ -283,14 +287,18 @@ function WorkspacePage({ session }) {
     if (session.role !== 'user' || generation !== queueGeneration.current) return;
 
     const current = activeQueueRef.current;
+    const mine = views.find(view => view.myEntry)?.myEntry;
     if (!current) {
       // Pick the queue back up if the server says this user is waiting (for example after signing in elsewhere).
-      const mine = views.find(view => view.myEntry)?.myEntry;
       if (mine) {
         previousPosition.current = mine.position;
         setActiveEntry(mine);
         setActiveQueue({ serviceId: mine.serviceId, entryId: mine.id, initialPosition: mine.initialPosition, joinedAt: mine.joinedAt });
       }
+      return;
+    }
+    if (mine?.id === current.entryId) {
+      setActiveEntry(mine);
       return;
     }
     try {
@@ -389,7 +397,7 @@ function WorkspacePage({ session }) {
     setActiveEntry(entry);
     replaceActiveQueue({ serviceId: service.id, entryId: entry.id, initialPosition: entry.initialPosition, joinedAt: entry.joinedAt });
     refreshQueues().catch(() => {});
-    setJoinMessage(`You’ve joined ${service.name} at position #${entry.position}. Estimated wait: about ${entry.estimatedWaitMinutes} min.`);
+    setJoinMessage(`You joined ${service.name} at position #${entry.position}.`);
     syncNotifications(session).catch(() => {});
     navigate('/user/status');
   }
@@ -475,15 +483,24 @@ function WorkspacePage({ session }) {
     try {
       await action();
       setQueueError('');
+      return true;
     } catch (error) {
       setQueueError(error.message);
       refreshQueues().catch(() => {});
+      return false;
     }
   }
 
-  function serveNextVisitor(serviceId) {
+  function startVisitorService(serviceId, entryId) {
     return runQueueAction(async () => {
-      const { served, queue: view } = await serveNextInQueue(serviceId, session.token);
+      const { queue: view } = await startQueueService(serviceId, entryId, session.token);
+      mergeQueueViews([view]);
+    });
+  }
+
+  function serveNextVisitor(serviceId, entryId) {
+    return runQueueAction(async () => {
+      const { served, queue: view } = await serveNextInQueue(serviceId, session.token, entryId);
       mergeQueueViews([view]);
       addNotification({ audience: 'admin', type: 'status', title: `${served.name} was served`, message: `${view.serviceName} now has ${view.waitingCount} people waiting.` });
     });
@@ -525,7 +542,7 @@ function WorkspacePage({ session }) {
       {!userPage && dashboard ? <AdminDashboardPage services={services} onToggleService={toggleAdminService} notifications={notifications} unreadCount={unreadCount} onMarkAllRead={() => markAllRead(session)} /> : null}
       {!userPage && location.pathname === '/admin/reports' ? <AdminReports session={session} /> : null}
       {!userPage && location.pathname === '/admin/services' ? <AdminServicesPage services={services} onSaveService={saveAdminService} onToggleService={toggleAdminService} onDeleteService={deleteAdminService} apiError={serviceApiError} /> : null}
-      {!userPage && location.pathname === '/admin/queues' ? <AdminQueuePage services={services} onToggleService={toggleAdminService} onServeNext={serveNextVisitor} onRemoveVisitor={removeQueueVisitor} onMoveVisitor={moveQueueVisitor} /> : null}
+      {!userPage && location.pathname === '/admin/queues' ? <AdminQueuePage services={services} onToggleService={toggleAdminService} onStartService={startVisitorService} onServeNext={serveNextVisitor} onRemoveVisitor={removeQueueVisitor} onMoveVisitor={moveQueueVisitor} /> : null}
     </AppShell>
   );
 }

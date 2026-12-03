@@ -7,7 +7,7 @@ import { getDatabase, transaction } from './database.js';
 
 const entryColumns = `e.entry_id AS id, q.queue_id AS queueId, q.service_id AS serviceId, e.user_id AS userId,
   c.email, e.visitor_name AS name, e.priority, e.status, e.position, e.initial_position AS initialPosition,
-  e.joined_at AS joinedAt, e.ended_at AS endedAt`;
+  e.joined_at AS joinedAt, e.ended_at AS endedAt, e.service_started_at AS serviceStartedAt, e.served_at AS servedAt`;
 const entryFrom = `FROM queue_entries e
   JOIN queues q ON q.queue_id = e.queue_id
   JOIN user_credentials c ON c.id = e.user_id`;
@@ -38,6 +38,12 @@ export function listRecentlyServed(serviceId, limit) {
   return selectEntries("q.service_id = ? AND e.status = 'served' ORDER BY e.ended_at DESC, e.rowid DESC LIMIT ?", serviceId, limit);
 }
 
+export function startWaitingEntry(id, startedAt) {
+  return getDatabase().prepare(`UPDATE queue_entries SET service_started_at = ?
+    WHERE entry_id = ? AND status = 'waiting' AND position = 1 AND service_started_at IS NULL`)
+    .run(startedAt, id).changes === 1;
+}
+
 // Adds a waiting entry at `position`, moving everyone at or behind that position back one place.
 export function insertWaitingEntry({ serviceId, userId, name, priority, position }) {
   const db = getDatabase();
@@ -57,7 +63,8 @@ export function insertWaitingEntry({ serviceId, userId, name, priority, position
 export function finishWaitingEntry(id, status, endedAt) {
   const db = getDatabase();
   const entry = findEntryById(id);
-  db.prepare('UPDATE queue_entries SET status = ?, position = NULL, ended_at = ? WHERE entry_id = ?').run(status, endedAt, id);
+  db.prepare('UPDATE queue_entries SET status = ?, position = NULL, ended_at = ?, served_at = ? WHERE entry_id = ?')
+    .run(status, endedAt, status === 'served' ? endedAt : null, id);
   db.prepare("UPDATE queue_entries SET position = position - 1 WHERE queue_id = ? AND status = 'waiting' AND position > ?")
     .run(entry.queueId, entry.position);
   return findEntryById(id);

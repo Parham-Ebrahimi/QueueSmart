@@ -7,6 +7,7 @@ import {
   updateService as saveServiceUpdate,
 } from '../../data/serviceStore.js';
 import { closeOutQueue } from '../queues/queues.service.js';
+import { getWaitTimePrediction } from '../queues/waitTime.service.js';
 import { isValidServiceId, validateCreateService, validateUpdateService, SERVICE_DURATION_MAX, SERVICE_DURATION_MIN } from './services.validation.js';
 
 function assertValid({ errors, value }) {
@@ -72,7 +73,8 @@ export function getWaitTime(req, res) {
     throw new ApiError(500, 'INVALID_SERVICE_DATA', 'Wait time is unavailable for this service.');
   }
 
-  const estimatedWaitMinutes = (position - 1) * service.expectedDuration;
+  const { estimate, ...prediction } = getWaitTimePrediction(service);
+  const estimatedWaitMinutes = estimate(position - 1);
   if (!Number.isSafeInteger(estimatedWaitMinutes)) {
     throw ApiError.validation({ position: 'Position is too large to estimate safely.' });
   }
@@ -82,5 +84,6 @@ export function getWaitTime(req, res) {
     position,
     expectedDuration: service.expectedDuration,
     estimatedWaitMinutes,
+    prediction,
   });
 }

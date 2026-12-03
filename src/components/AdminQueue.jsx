@@ -3,10 +3,11 @@ import { ArrowDown, ArrowUp, CheckCircle2, Clock3, Lock, LockOpen, MapPin, Play,
 import { estimateWait, queueWaitMinutes, waitingCount } from '../queueData.js';
 import { formatClock, formatRelativeTime } from '../store.js';
 
-export default function AdminQueuePage({ services, onToggleService, onServeNext, onRemoveVisitor, onMoveVisitor }) {
+export default function AdminQueuePage({ services, onToggleService, onStartService, onServeNext, onRemoveVisitor, onMoveVisitor }) {
   const [selectedId, setSelectedId] = useState(() => services.find(service => waitingCount(service) > 0)?.id || services[0]?.id || null);
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [lastServed, setLastServed] = useState(null);
+  const [savingService, setSavingService] = useState(false);
 
   useEffect(() => {
     if (!services.some(service => service.id === selectedId)) setSelectedId(services[0]?.id || null);
@@ -19,16 +20,32 @@ export default function AdminQueuePage({ services, onToggleService, onServeNext,
   }, [lastServed]);
 
   const service = services.find(item => item.id === selectedId) || null;
+  const nextVisitor = service?.queue[0];
+  const inService = Boolean(nextVisitor?.serviceStartedAt);
   const totalWaiting = services.reduce((total, item) => total + waitingCount(item), 0);
 
   if (!services.length) {
     return <div className="empty-state"><div className="empty-icon"><Users size={26} /></div><h2>No services yet</h2><p>Create a service first, then manage its queue here.</p></div>;
   }
 
-  function serveNext() {
-    if (!service?.queue.length) return;
-    setLastServed({ name: service.queue[0].name, serviceName: service.name });
-    onServeNext(service.id);
+  async function startService() {
+    setSavingService(true);
+    try {
+      await onStartService(service.id, nextVisitor.id);
+    } finally {
+      setSavingService(false);
+    }
+  }
+
+  async function serveNext() {
+    setSavingService(true);
+    try {
+      if (await onServeNext(service.id, nextVisitor.id)) {
+        setLastServed({ name: nextVisitor.name, serviceName: service.name });
+      }
+    } finally {
+      setSavingService(false);
+    }
   }
 
   return (
@@ -59,7 +76,8 @@ export default function AdminQueuePage({ services, onToggleService, onServeNext,
             </div>
             <div className="queue-manager-actions">
               <button type="button" className="secondary-button" onClick={() => onToggleService(service.id)}>{service.isOpen ? <><Lock size={15} />Close queue</> : <><LockOpen size={15} />Open queue</>}</button>
-              <button type="button" className="primary-button" onClick={serveNext} disabled={!service.queue.length}><Play size={15} />Serve next</button>
+              {nextVisitor && !inService && <button type="button" className="secondary-button" onClick={startService} disabled={savingService}><Play size={15} />Start service</button>}
+              <button type="button" className="primary-button" onClick={serveNext} disabled={!nextVisitor || savingService}><CheckCircle2 size={15} />{inService ? 'Complete service' : 'Serve next'}</button>
             </div>
           </div>
 
@@ -70,7 +88,7 @@ export default function AdminQueuePage({ services, onToggleService, onServeNext,
             <div><span>Served recently</span><strong>{service.served.length}</strong></div>
           </div>
 
-          {lastServed && <div className="queue-success-message" role="status"><CheckCircle2 size={17} />Now serving {lastServed.name} at {lastServed.serviceName}.</div>}
+          {lastServed && <div className="queue-success-message" role="status"><CheckCircle2 size={17} />{lastServed.name} was served at {lastServed.serviceName}.</div>}
 
           {service.queue.length ? (
             <ol className="visitor-list" aria-label={`${service.name} queue`}>
@@ -80,13 +98,13 @@ export default function AdminQueuePage({ services, onToggleService, onServeNext,
                   <li key={visitor.id} className={`visitor-row ${position === 1 ? 'next-up' : ''}`}>
                     <span className="visitor-position">{position}</span>
                     <div className="visitor-copy">
-                      <strong>{visitor.name}{visitor.isMember && <span className="member-tag"><Smartphone size={11} />App</span>}{visitor.priority === 'high' && <span className="member-tag">Priority</span>}{position === 1 && <span className="next-tag">Next up</span>}</strong>
+                      <strong>{visitor.name}{visitor.isMember && <span className="member-tag"><Smartphone size={11} />App</span>}{visitor.priority === 'high' && <span className="member-tag">Priority</span>}{position === 1 && <span className="next-tag">{inService ? 'In service' : 'Next up'}</span>}</strong>
                       <small>{visitor.email}</small>
-                      <small className="visitor-meta"><Clock3 size={12} />Joined {formatClock(visitor.joinedAt)} ({formatRelativeTime(visitor.joinedAt).toLowerCase()}) · est. {estimateWait(service, position)} min wait</small>
+                      <small className="visitor-meta"><Clock3 size={12} />Joined {formatClock(visitor.joinedAt)} ({formatRelativeTime(visitor.joinedAt).toLowerCase()}) · est. {visitor.estimatedWaitMinutes ?? estimateWait(service, position)} min wait</small>
                     </div>
                     <div className="visitor-actions">
-                      <button type="button" className="icon-button" aria-label={`Move ${visitor.name} up`} disabled={index === 0} onClick={() => onMoveVisitor(service.id, visitor.id, -1)}><ArrowUp size={17} /></button>
-                      <button type="button" className="icon-button" aria-label={`Move ${visitor.name} down`} disabled={index === service.queue.length - 1} onClick={() => onMoveVisitor(service.id, visitor.id, 1)}><ArrowDown size={17} /></button>
+                      <button type="button" className="icon-button" aria-label={`Move ${visitor.name} up`} disabled={index === 0 || (inService && index === 1)} onClick={() => onMoveVisitor(service.id, visitor.id, -1)}><ArrowUp size={17} /></button>
+                      <button type="button" className="icon-button" aria-label={`Move ${visitor.name} down`} disabled={index === service.queue.length - 1 || Boolean(visitor.serviceStartedAt)} onClick={() => onMoveVisitor(service.id, visitor.id, 1)}><ArrowDown size={17} /></button>
                       <button type="button" className="danger-button slim" onClick={() => setConfirmRemove(visitor)}><UserMinus size={14} />Remove</button>
                     </div>
                   </li>

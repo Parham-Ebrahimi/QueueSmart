@@ -1,10 +1,11 @@
 import { transaction } from '../../data/database.js';
 import { addHistoryEntry, listHistoryForUser } from '../../data/historyStore.js';
-import { findEntryById, findWaitingEntryForUser, finishWaitingEntry, insertWaitingEntry, listRecentlyServed, listWaitingEntries, swapPositions } from '../../data/queueStore.js';
+import { findEntryById, findWaitingEntryForUser, finishWaitingEntry, insertWaitingEntry, listRecentlyServed, listWaitingEntries, startWaitingEntry, swapPositions } from '../../data/queueStore.js';
 import { findServiceById, listServices } from '../../data/serviceStore.js';
 import { findUserById } from '../../data/userStore.js';
 import ApiError from '../../utils/ApiError.js';
 import { notifyAdminsOfJoin, notifyApproachingFront, notifyJoined, notifyOutcome } from '../notifications/notifications.service.js';
+import { getWaitTimePrediction } from './waitTime.service.js';
 
 const priorityRank = { normal: 0, high: 1 };
 const RECENTLY_SERVED_LIMIT = 6;
@@ -13,7 +14,7 @@ const RECENTLY_SERVED_LIMIT = 6;
 // Within one priority level this keeps arrival order.
 export function insertionIndex(waiting, priority) {
   const rank = priorityRank[priority] ?? 0;
-  const index = waiting.findIndex(entry => (priorityRank[entry.priority] ?? 0) < rank);
+  const index = waiting.findIndex(entry => !entry.serviceStartedAt && (priorityRank[entry.priority] ?? 0) < rank);
   return index === -1 ? waiting.length : index;
 }
 
@@ -23,12 +24,9 @@ function requireService(serviceId) {
   return service;
 }
 
-function withPosition(entry, service, position) {
-  return { ...entry, position, estimatedWaitMinutes: position ? (position - 1) * service.expectedDuration : 0 };
-}
-
-function positionedQueue(service) {
-  return listWaitingEntries(service.id).map(entry => withPosition(entry, service, entry.position));
+function withEstimate(entry, estimate) {
+  const position = entry.position ?? 0;
+  return { ...entry, position, estimatedWaitMinutes: position > 1 ? estimate(position - 1) : 0 };
 }
 
 // Ends a visit and writes the participation record for the user.
@@ -44,14 +42,16 @@ function finishEntry(entry, service, outcome) {
       serviceName: service.name,
       joinedAt: entry.joinedAt,
       endedAt,
+      serviceStartedAt: updated.serviceStartedAt,
+      servedAt: updated.servedAt,
       outcome,
       position: entry.initialPosition,
     });
     return updated;
   });
-  const positioned = withPosition(finished, service, 0);
+  const positioned = withEstimate(finished);
   notifyOutcome(positioned, service, outcome);
-  notifyApproachingFront(positionedQueue(service), service);
+  notifyApproachingFront(listWaitingEntries(service.id), service);
   return positioned;
 }
 
@@ -74,6 +74,7 @@ export function joinQueue(serviceId, user, { name, priority }) {
 
   const waiting = listWaitingEntries(serviceId);
   const index = insertionIndex(waiting, priority);
+  const estimate = index > 0 ? getWaitTimePrediction(service).estimate : undefined;
   let entry;
   try {
     entry = insertWaitingEntry({
@@ -89,10 +90,10 @@ export function joinQueue(serviceId, user, { name, priority }) {
     }
     throw error;
   }
-  const positioned = withPosition(entry, service, entry.position);
+  const positioned = withEstimate(entry, estimate);
   notifyJoined(user, positioned, service);
   notifyAdminsOfJoin(positioned, service);
-  notifyApproachingFront(positionedQueue(service), service);
+  notifyApproachingFront(listWaitingEntries(serviceId), service);
   return positioned;
 }
 
@@ -103,10 +104,24 @@ export function leaveQueue(serviceId, user) {
   return finishEntry(entry, service, 'left');
 }
 
-export function serveNext(serviceId) {
+export function startService(serviceId, entryId) {
+  const service = requireService(serviceId);
+  const entry = requireWaitingEntry(service, entryId);
+  if (entry.position !== 1) {
+    throw ApiError.conflict('Only the visitor at the front can start service.', undefined, 'NOT_AT_FRONT');
+  }
+  if (!entry.serviceStartedAt && !startWaitingEntry(entry.id, new Date().toISOString())) {
+    throw ApiError.conflict('The queue changed. Refresh before starting service.', undefined, 'QUEUE_CHANGED');
+  }
+}
+
+export function serveNext(serviceId, entryId) {
   const service = requireService(serviceId);
   const [next] = listWaitingEntries(serviceId);
   if (!next) throw ApiError.conflict('Nobody is waiting in this queue.', undefined, 'QUEUE_EMPTY');
+  if (entryId !== undefined && next.id !== entryId) {
+    throw ApiError.conflict('The queue changed. Refresh before serving the next visitor.', undefined, 'QUEUE_CHANGED');
+  }
   return finishEntry(next, service, 'served');
 }
 
@@ -125,8 +140,12 @@ export function moveEntry(serviceId, entryId, direction) {
   if (target < 0 || target >= waiting.length) {
     throw ApiError.conflict(`This visitor is already at the ${direction < 0 ? 'front' : 'back'} of the queue.`, undefined, 'CANNOT_MOVE');
   }
+  if (waiting[index].serviceStartedAt || waiting[target].serviceStartedAt) {
+    throw ApiError.conflict('A visitor in service cannot be moved.', undefined, 'CANNOT_MOVE');
+  }
   swapPositions(waiting[index].id, waiting[target].id);
-  const queue = positionedQueue(service);
+  const { estimate } = getWaitTimePrediction(service);
+  const queue = listWaitingEntries(service.id).map(entry => withEstimate(entry, estimate));
   notifyApproachingFront(queue, service);
   return queue;
 }
@@ -142,22 +161,24 @@ export function getQueueView(serviceId, viewer) {
 }
 
 export function listQueueViews(viewer) {
-  return listServices().map(service => buildQueueView(service, viewer));
+  const now = new Date();
+  return listServices().map(service => buildQueueView(service, viewer, now));
 }
 
-function buildQueueView(service, viewer) {
-  const queue = positionedQueue(service);
+function buildQueueView(service, viewer, now) {
+  const { estimate } = getWaitTimePrediction(service, now);
+  const queue = listWaitingEntries(service.id).map(entry => withEstimate(entry, estimate));
   const view = {
     serviceId: service.id,
     serviceName: service.name,
     isOpen: service.isOpen,
     expectedDuration: service.expectedDuration,
     waitingCount: queue.length,
-    estimatedWaitMinutes: queue.length * service.expectedDuration,
+    estimatedWaitMinutes: estimate(queue.length),
   };
   if (viewer.role === 'admin') {
     view.entries = queue;
-    view.recentlyServed = listRecentlyServed(service.id, RECENTLY_SERVED_LIMIT).map(entry => withPosition(entry, service, 0));
+    view.recentlyServed = listRecentlyServed(service.id, RECENTLY_SERVED_LIMIT).map(entry => withEstimate(entry));
   } else {
     view.myEntry = queue.find(entry => entry.userId === viewer.id) || null;
   }
@@ -171,8 +192,9 @@ export function getEntry(serviceId, entryId, viewer) {
   if (!entry || entry.serviceId !== serviceId || (viewer.role !== 'admin' && entry.userId !== viewer.id)) {
     throw ApiError.notFound('Queue entry not found.');
   }
-  const service = findServiceById(serviceId) || { expectedDuration: 0 };
-  return withPosition(entry, service, entry.status === 'waiting' ? entry.position : 0);
+  if (entry.status !== 'waiting' || entry.position === 1) return withEstimate(entry);
+  const { estimate } = getWaitTimePrediction(requireService(serviceId));
+  return withEstimate(entry, estimate);
 }
 
 export function getHistory(userId, viewer) {
