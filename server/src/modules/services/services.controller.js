@@ -6,7 +6,8 @@ import {
   removeService,
   updateService as saveServiceUpdate,
 } from '../../data/serviceStore.js';
-import { closeOutQueue } from '../queues/queues.service.js';
+import { transaction } from '../../data/database.js';
+import { closeOutQueue, refreshQueueReadiness } from '../queues/queues.service.js';
 import { isValidServiceId, validateCreateService, validateUpdateService, SERVICE_DURATION_MAX, SERVICE_DURATION_MIN } from './services.validation.js';
 
 function assertValid({ errors, value }) {
@@ -42,7 +43,12 @@ export function updateService(req, res) {
   }
   const current = findServiceById(req.params.id);
   if (!current) throw ApiError.notFound('Service not found.');
-  res.json({ service: saveServiceUpdate(req.params.id, input) });
+  const service = transaction(() => {
+    const updated = saveServiceUpdate(req.params.id, input);
+    if (updated.expectedDuration !== current.expectedDuration) refreshQueueReadiness(updated);
+    return updated;
+  });
+  res.json({ service });
 }
 
 export function deleteService(req, res) {
@@ -52,8 +58,11 @@ export function deleteService(req, res) {
   const current = findServiceById(req.params.id);
   if (!current) throw ApiError.notFound('Service not found.');
   // Anyone still waiting is recorded as removed before the service disappears.
-  closeOutQueue(current);
-  res.json({ service: removeService(req.params.id) });
+  const service = transaction(() => {
+    closeOutQueue(current);
+    return removeService(req.params.id);
+  });
+  res.json({ service });
 }
 
 export function getWaitTime(req, res) {

@@ -44,7 +44,8 @@ export function closeDatabase() {
 // Runs fn inside one transaction so a multi-step change is saved completely or not at all.
 export function transaction(fn) {
   const db = getDatabase();
-  db.exec('BEGIN');
+  if (db.isTransaction) return fn();
+  db.exec('BEGIN IMMEDIATE');
   try {
     const result = fn();
     db.exec('COMMIT');

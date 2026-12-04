@@ -107,6 +107,32 @@ describe('GET /api/users/:userId/notifications', () => {
   });
 });
 
+describe('notification preferences', () => {
+  const path = `/api/users/${ben.id}/notifications/preferences`;
+  const preferences = { approachingEnabled: false, nextEnabled: true, positionThreshold: 4, minutesThreshold: 12 };
+
+  it('requires the owner to sign in to read or replace preferences', async () => {
+    expect((await request(app).get(path)).status).toBe(401);
+    expect((await request(app).put(path).send(preferences)).status).toBe(401);
+    expect((await as(avaToken, 'get', path)).status).toBe(403);
+    expect((await as(adminToken, 'put', path).send(preferences)).status).toBe(403);
+    expect((await as(benToken, 'put', path).send({ ...preferences, minutesThreshold: -1 })).status).toBe(400);
+  });
+
+  it('honors saved settings and delivers an enabled alert through the inbox immediately', async () => {
+    expect((await as(benToken, 'put', path).send(preferences)).body.preferences).toEqual(preferences);
+    expect((await as(benToken, 'get', path)).body.preferences).toEqual(preferences);
+    await as(avaToken, 'post', '/api/queues/help-desk/join').send({});
+    await as(benToken, 'post', '/api/queues/help-desk/join').send({});
+    const inbox = () => as(benToken, 'get', `/api/users/${ben.id}/notifications`);
+    expect((await inbox()).body.notifications.map(n => n.event)).toEqual(['joined']);
+    const enabled = { ...preferences, approachingEnabled: true };
+    await as(benToken, 'put', path).send(enabled);
+    await as(benToken, 'put', path).send(enabled);
+    expect((await inbox()).body.notifications.map(n => n.event)).toEqual(['approaching-front', 'joined']);
+  });
+});
+
 describe('marking notifications read', () => {
   it('marks one notice as read', async () => {
     await as(avaToken, 'post', '/api/queues/help-desk/join').send({ name: 'Ava' });

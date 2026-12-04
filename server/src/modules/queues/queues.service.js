@@ -31,11 +31,22 @@ function positionedQueue(service) {
   return listWaitingEntries(service.id).map(entry => withPosition(entry, service, entry.position));
 }
 
+export function refreshQueueReadiness(service) {
+  notifyApproachingFront(positionedQueue(service), service);
+}
+
+export function refreshUserReadiness(userId) {
+  const entry = findWaitingEntryForUser(userId);
+  if (!entry) return;
+  const service = requireService(entry.serviceId);
+  notifyApproachingFront([withPosition(entry, service, entry.position)], service);
+}
+
 // Ends a visit and writes the participation record for the user.
-function finishEntry(entry, service, outcome) {
+function finishEntry(entry, service, outcome, refreshWaiting = true) {
   const endedAt = new Date().toISOString();
   // The entry update and its history record are saved together or not at all.
-  const finished = transaction(() => {
+  return transaction(() => {
     const updated = finishWaitingEntry(entry.id, outcome, endedAt);
     addHistoryEntry({
       userId: entry.userId,
@@ -47,12 +58,11 @@ function finishEntry(entry, service, outcome) {
       outcome,
       position: entry.initialPosition,
     });
-    return updated;
+    const positioned = withPosition(updated, service, 0);
+    notifyOutcome(positioned, service, outcome);
+    if (refreshWaiting) refreshQueueReadiness(service);
+    return positioned;
   });
-  const positioned = withPosition(finished, service, 0);
-  notifyOutcome(positioned, service, outcome);
-  notifyApproachingFront(positionedQueue(service), service);
-  return positioned;
 }
 
 function requireWaitingEntry(service, entryId) {
@@ -64,76 +74,86 @@ function requireWaitingEntry(service, entryId) {
 }
 
 export function joinQueue(serviceId, user, { name, priority }) {
-  const service = requireService(serviceId);
-  if (!service.isOpen) throw ApiError.conflict('This service is closed and is not accepting new visitors.', undefined, 'SERVICE_CLOSED');
-  // Queue entries reference the account, so a token for a deleted account cannot join.
-  if (!findUserById(user.id)) throw ApiError.unauthorized('Your account could not be found. Sign in again.', 'ACCOUNT_NOT_FOUND');
-  if (findWaitingEntryForUser(user.id)) {
-    throw ApiError.conflict('You are already waiting in a queue. Leave it before joining another.', undefined, 'ALREADY_IN_QUEUE');
-  }
-
-  const waiting = listWaitingEntries(serviceId);
-  const index = insertionIndex(waiting, priority);
-  let entry;
-  try {
-    entry = insertWaitingEntry({
-      serviceId,
-      userId: user.id,
-      name: name || user.email.split('@')[0],
-      priority,
-      position: index + 1,
-    });
-  } catch (error) {
-    if (error?.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE') {
+  return transaction(() => {
+    const service = requireService(serviceId);
+    if (!service.isOpen) throw ApiError.conflict('This service is closed and is not accepting new visitors.', undefined, 'SERVICE_CLOSED');
+    // Queue entries reference the account, so a token for a deleted account cannot join.
+    if (!findUserById(user.id)) throw ApiError.unauthorized('Your account could not be found. Sign in again.', 'ACCOUNT_NOT_FOUND');
+    if (findWaitingEntryForUser(user.id)) {
       throw ApiError.conflict('You are already waiting in a queue. Leave it before joining another.', undefined, 'ALREADY_IN_QUEUE');
     }
-    throw error;
-  }
-  const positioned = withPosition(entry, service, entry.position);
-  notifyJoined(user, positioned, service);
-  notifyAdminsOfJoin(positioned, service);
-  notifyApproachingFront(positionedQueue(service), service);
-  return positioned;
+
+    const waiting = listWaitingEntries(serviceId);
+    const index = insertionIndex(waiting, priority);
+    let entry;
+    try {
+      entry = insertWaitingEntry({
+        serviceId,
+        userId: user.id,
+        name: name || user.email.split('@')[0],
+        priority,
+        position: index + 1,
+      });
+    } catch (error) {
+      if (error?.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE') {
+        throw ApiError.conflict('You are already waiting in a queue. Leave it before joining another.', undefined, 'ALREADY_IN_QUEUE');
+      }
+      throw error;
+    }
+    const positioned = withPosition(entry, service, entry.position);
+    notifyJoined(user, positioned, service);
+    notifyAdminsOfJoin(positioned, service);
+    refreshQueueReadiness(service);
+    return positioned;
+  });
 }
 
 export function leaveQueue(serviceId, user) {
-  const service = requireService(serviceId);
-  const entry = listWaitingEntries(serviceId).find(item => item.userId === user.id);
-  if (!entry) throw new ApiError(404, 'NOT_IN_QUEUE', 'You are not waiting in this queue.');
-  return finishEntry(entry, service, 'left');
+  return transaction(() => {
+    const service = requireService(serviceId);
+    const entry = findWaitingEntryForUser(user.id);
+    if (!entry || entry.serviceId !== serviceId) throw new ApiError(404, 'NOT_IN_QUEUE', 'You are not waiting in this queue.');
+    return finishEntry(entry, service, 'left');
+  });
 }
 
 export function serveNext(serviceId) {
-  const service = requireService(serviceId);
-  const [next] = listWaitingEntries(serviceId);
-  if (!next) throw ApiError.conflict('Nobody is waiting in this queue.', undefined, 'QUEUE_EMPTY');
-  return finishEntry(next, service, 'served');
+  return transaction(() => {
+    const service = requireService(serviceId);
+    const [next] = listWaitingEntries(serviceId);
+    if (!next) throw ApiError.conflict('Nobody is waiting in this queue.', undefined, 'QUEUE_EMPTY');
+    return finishEntry(next, service, 'served');
+  });
 }
 
 export function removeEntry(serviceId, entryId) {
-  const service = requireService(serviceId);
-  return finishEntry(requireWaitingEntry(service, entryId), service, 'removed');
+  return transaction(() => {
+    const service = requireService(serviceId);
+    return finishEntry(requireWaitingEntry(service, entryId), service, 'removed');
+  });
 }
 
 // Lets an administrator override the automatic order by swapping a visitor with a neighbour.
 export function moveEntry(serviceId, entryId, direction) {
-  const service = requireService(serviceId);
-  requireWaitingEntry(service, entryId);
-  const waiting = listWaitingEntries(serviceId);
-  const index = waiting.findIndex(entry => entry.id === entryId);
-  const target = index + direction;
-  if (target < 0 || target >= waiting.length) {
-    throw ApiError.conflict(`This visitor is already at the ${direction < 0 ? 'front' : 'back'} of the queue.`, undefined, 'CANNOT_MOVE');
-  }
-  swapPositions(waiting[index].id, waiting[target].id);
-  const queue = positionedQueue(service);
-  notifyApproachingFront(queue, service);
-  return queue;
+  return transaction(() => {
+    const service = requireService(serviceId);
+    requireWaitingEntry(service, entryId);
+    const waiting = listWaitingEntries(serviceId);
+    const index = waiting.findIndex(entry => entry.id === entryId);
+    const target = index + direction;
+    if (target < 0 || target >= waiting.length) {
+      throw ApiError.conflict(`This visitor is already at the ${direction < 0 ? 'front' : 'back'} of the queue.`, undefined, 'CANNOT_MOVE');
+    }
+    swapPositions(waiting[index].id, waiting[target].id);
+    const queue = positionedQueue(service);
+    notifyApproachingFront(queue, service);
+    return queue;
+  });
 }
 
 // Called when a service is deleted so nobody is left waiting in a queue that no longer exists.
 export function closeOutQueue(service) {
-  for (const entry of listWaitingEntries(service.id)) finishEntry(entry, service, 'removed');
+  for (const entry of listWaitingEntries(service.id)) finishEntry(entry, service, 'removed', false);
 }
 
 // Administrators see every waiting visitor; users only see counts and their own place.

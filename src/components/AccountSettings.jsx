@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Save } from 'lucide-react';
+import NotificationPreferences from './NotificationPreferences.jsx';
 import FormField from './FormField.jsx';
 import { changePassword, updateProfile } from '../api.js';
 import { saveSession } from '../auth.js';
@@ -108,6 +109,7 @@ export default function AccountSettings({ session, profile, onProfileSaved }) {
           {profileFeedback && <p className={`settings-feedback ${profileFeedback.type}`} role="status">{profileFeedback.type === 'success' && <CheckCircle2 size={17} />}{profileFeedback.message}</p>}
         </div>
       </form>
+      <NotificationPreferences key={session.id} session={session} />
       <div className="account-settings-password">
         <div className="account-settings-header"><h2>Change password</h2></div>
       </div>

@@ -16,7 +16,7 @@ function isServerNotice(item) {
 function mergeNotices(session, localItems, remoteItems) {
   const audience = session?.role;
   const local = localItems.filter(item => item.audience === audience || item.audience === 'all');
-  const remote = session?.id ? remoteItems : [];
+  const remote = session?.id ? remoteItems.filter(item => item.userId === session.id) : [];
   const seen = new Set();
   const merged = [];
   for (const item of [...remote, ...local]) {

@@ -134,6 +134,14 @@ export async function getUserNotifications(userId, token) {
   return notifications;
 }
 
+export function getNotificationPreferences(userId, token) {
+  return apiRequest(`/users/${encodeURIComponent(userId)}/notifications/preferences`, { token });
+}
+
+export function saveNotificationPreferences(userId, preferences, token) {
+  return apiRequest(`/users/${encodeURIComponent(userId)}/notifications/preferences`, { method: 'PUT', body: preferences, token });
+}
+
 export async function markNotificationRead(userId, notificationId, token) {
   const { notification } = await apiRequest(`/users/${encodeURIComponent(userId)}/notifications/${encodeURIComponent(notificationId)}/read`, {
     method: 'POST',

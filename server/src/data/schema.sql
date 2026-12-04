@@ -168,3 +168,12 @@ CREATE TABLE IF NOT EXISTS notifications (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS notifications_by_user ON notifications (user_id, created_at);
+CREATE INDEX IF NOT EXISTS notifications_by_visit ON notifications (user_id, entry_id, event);
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+  user_id TEXT PRIMARY KEY REFERENCES user_credentials(id) ON DELETE CASCADE,
+  approaching_enabled INTEGER NOT NULL CHECK (approaching_enabled IN (0, 1)),
+  next_enabled INTEGER NOT NULL CHECK (next_enabled IN (0, 1)),
+  position_threshold INTEGER NOT NULL CHECK (position_threshold BETWEEN 2 AND 50),
+  minutes_threshold INTEGER NOT NULL CHECK (minutes_threshold BETWEEN 0 AND 120)
+) STRICT;

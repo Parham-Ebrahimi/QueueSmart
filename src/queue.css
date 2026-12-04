@@ -50,6 +50,9 @@
 .account-settings-header p{max-width:600px;color:#7d8f92;font-size:12px;line-height:1.55;margin:0}
 .account-settings-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px;margin-top:20px}
 .account-settings-fields .field{margin:0}
+.readiness-options{display:grid;gap:12px;min-width:0;margin:16px 0 0;padding:0;border:0}
+.readiness-options>label{display:flex;align-items:center;gap:8px}
+.readiness-options .account-settings-fields,.readiness-options .field-hint{margin-top:0}
 .account-settings-password{margin-top:27px;padding-top:23px;border-top:1px solid #e8eeee}
 .account-settings-actions{display:flex;align-items:center;gap:17px;margin-top:25px}
 .account-settings-actions .primary-button{min-height:42px;font-size:12px}

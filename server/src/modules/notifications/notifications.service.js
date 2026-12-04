@@ -1,4 +1,4 @@
-import { addNotification, findNotification, hasNotificationEvent, listNotificationsForUser, markAllNotificationsRead, updateNotification } from '../../data/notificationStore.js';
+import { addNotification, findNotification, getPreferences, hasNotificationEvent, listNotificationsForUser, markAllNotificationsRead, updateNotification } from '../../data/notificationStore.js';
 import { listUsers } from '../../data/userStore.js';
 import ApiError from '../../utils/ApiError.js';
 
@@ -9,13 +9,8 @@ function logNotification(item) {
 
 function writeNotification(input) {
   const item = addNotification(input);
-  logNotification(item);
+  if (item) logNotification(item);
   return item;
-}
-
-function writeOnce(userId, entryId, event, input) {
-  if (hasNotificationEvent(userId, entryId, event)) return null;
-  return writeNotification({ userId, entryId, event, ...input });
 }
 
 function serviceLocation(service) {
@@ -64,7 +59,7 @@ export function notifyJoined(user, entry, service) {
 export function notifyAdminsOfJoin(entry, service) {
   const created = [];
   for (const admin of listUsers().filter(user => user.role === 'admin')) {
-    created.push(writeNotification({
+    const item = writeNotification({
       userId: admin.id,
       type: 'queue',
       event: 'visitor-joined',
@@ -74,36 +69,37 @@ export function notifyAdminsOfJoin(entry, service) {
       serviceName: service.name,
       entryId: entry.id,
       position: entry.position,
-    }));
+    });
+    if (item) created.push(item);
   }
   return created;
 }
 
-// Position 2 = almost ready, position 1 = you are next. Each fires at most once per visit.
 export function notifyApproachingFront(waiting, service) {
   const created = [];
   for (const entry of waiting) {
-    if (entry.position === 1) {
-      const item = writeOnce(entry.userId, entry.id, 'next-up', {
-        type: 'status',
-        title: 'You’re next!',
-        message: `Please head to ${serviceLocation(service)} now.`,
-        serviceId: service.id,
-        serviceName: service.name,
-        position: 1,
-      });
-      if (item) created.push(item);
-    } else if (entry.position === 2) {
-      const item = writeOnce(entry.userId, entry.id, 'approaching-front', {
-        type: 'status',
-        title: 'Almost your turn',
-        message: `1 person is ahead of you at ${service.name}.`,
-        serviceId: service.id,
-        serviceName: service.name,
-        position: 2,
-      });
-      if (item) created.push(item);
-    }
+    const prefs = getPreferences(entry.userId);
+    const ahead = entry.position - 1;
+    const next = ahead === 0;
+    const near = entry.position <= prefs.positionThreshold
+      || (prefs.minutesThreshold > 0 && entry.estimatedWaitMinutes <= prefs.minutesThreshold);
+    if (next ? !prefs.nextEnabled : !prefs.approachingEnabled || !near) continue;
+    // A priority arrival can push someone back after they have already been called.
+    if (!next && hasNotificationEvent(entry.userId, entry.id, 'next-up')) continue;
+
+    const item = writeNotification({
+      userId: entry.userId,
+      entryId: entry.id,
+      event: next ? 'next-up' : 'approaching-front',
+      type: 'status',
+      title: next ? 'You’re next!' : 'Almost your turn',
+      message: next ? `Please head to ${serviceLocation(service)} now.`
+        : `${ahead} ${ahead === 1 ? 'person is' : 'people are'} ahead of you at ${service.name}.`,
+      serviceId: service.id,
+      serviceName: service.name,
+      position: entry.position,
+    });
+    if (item) created.push(item);
   }
   return created;
 }
