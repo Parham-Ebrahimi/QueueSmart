@@ -8,6 +8,8 @@ const maxNotifications = 40;
 // served notices come from GET /api/users/:userId/notifications.
 const localStore = createListStore('queuesmart-notifications', 'queuesmart-notifications-updated', () => []);
 const remoteStore = createListStore('queuesmart-server-notifications', 'queuesmart-server-notifications-updated', () => []);
+let pollNumber = 0;
+const lastAppliedPoll = new Map();
 
 function isServerNotice(item) {
   return typeof item?.id === 'string' && item.id.startsWith('ntf_');
@@ -29,11 +31,24 @@ function mergeNotices(session, localItems, remoteItems) {
 
 export async function syncNotifications(session) {
   if (!session?.id || !session.token) return [];
+  const request = ++pollNumber;
   const notifications = await getUserNotifications(session.id, session.token);
-  // Keep an optimistic read if a mark-read request is still in flight.
-  const alreadyRead = new Set(remoteStore.read().filter(item => item.read).map(item => item.id));
-  remoteStore.write(notifications.map(item => (alreadyRead.has(item.id) ? { ...item, read: true } : item)));
+  if (request < (lastAppliedPoll.get(session.id) || 0)) return notifications;
+  lastAppliedPoll.set(session.id, request);
+  const cached = remoteStore.read();
+  const alreadyRead = new Set(cached.filter(item => item.userId === session.id && item.status === 'viewed').map(item => item.id));
+  remoteStore.write([
+    ...cached.filter(item => item.userId !== session.id),
+    ...notifications.map(item => alreadyRead.has(item.id) ? { ...item, read: true, status: 'viewed' } : item),
+  ]);
   return notifications;
+}
+
+function applyReadReceipts(userId, receipts) {
+  const readIds = new Set(receipts.map(item => item.id));
+  remoteStore.write(remoteStore.read().map(item => (
+    item.userId === userId && readIds.has(item.id) ? { ...item, read: true, status: 'viewed' } : item
+  )));
 }
 
 export function addNotification({ audience = 'user', type = 'queue', title, message }) {
@@ -48,8 +63,8 @@ export function markAllRead(audienceOrSession) {
     localStore.write(localStore.read().map(item => (
       item.audience === session.role || item.audience === 'all' ? { ...item, read: true } : item
     )));
-    remoteStore.write(remoteStore.read().map(item => ({ ...item, read: true })));
-    if (session.token) markAllNotificationsReadApi(session.id, session.token).then(items => remoteStore.write(items)).catch(() => {});
+    if (session.token) return markAllNotificationsReadApi(session.id, session.token)
+      .then(items => applyReadReceipts(session.id, items)).catch(() => {});
     return;
   }
   const audience = audienceOrSession;
@@ -58,11 +73,9 @@ export function markAllRead(audienceOrSession) {
 
 export function markRead(id, session) {
   if (isServerNotice({ id }) && session?.id && session.token) {
-    remoteStore.write(remoteStore.read().map(item => (item.id === id ? { ...item, read: true } : item)));
-    markNotificationReadApi(session.id, id, session.token)
-      .then(updated => remoteStore.write(remoteStore.read().map(item => (item.id === updated.id ? updated : item))))
+    return markNotificationReadApi(session.id, id, session.token)
+      .then(updated => applyReadReceipts(session.id, [updated]))
       .catch(() => {});
-    return;
   }
   localStore.write(localStore.read().map(item => (item.id === id ? { ...item, read: true } : item)));
 }
