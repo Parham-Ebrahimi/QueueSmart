@@ -34,6 +34,14 @@ export function listWaitingEntries(serviceId) {
   return selectEntries("q.service_id = ? AND e.status = 'waiting' ORDER BY e.position", serviceId);
 }
 
+// Number of waiting visitors per service, in one query. Services with an empty line are absent.
+export function countWaitingByService() {
+  const rows = getDatabase().prepare(`SELECT q.service_id AS serviceId, COUNT(*) AS waiting
+    FROM queue_entries e JOIN queues q ON q.queue_id = e.queue_id
+    WHERE e.status = 'waiting' GROUP BY q.service_id`).all();
+  return new Map(rows.map(row => [row.serviceId, Number(row.waiting)]));
+}
+
 export function listRecentlyServed(serviceId, limit) {
   return selectEntries("q.service_id = ? AND e.status = 'served' ORDER BY e.ended_at DESC, e.rowid DESC LIMIT ?", serviceId, limit);
 }

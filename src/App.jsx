@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, Bell, Check, CheckCircle2, Clock3, Eye, EyeOff, Info, MapPin, RefreshCw, Timer, Users } from 'lucide-react';
+import { AlertCircle, ArrowRight, Bell, Check, CheckCircle2, Clock3, Eye, EyeOff, Info, MapPin, RefreshCw, Sparkles, Timer, Users, Zap } from 'lucide-react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import AdminDashboardPage from './components/AdminDashboard.jsx';
 import AdminQueuePage from './components/AdminQueue.jsx';
@@ -10,7 +10,7 @@ import AccountSettings from './components/AccountSettings.jsx';
 import Brand from './components/Brand.jsx';
 import FormField from './components/FormField.jsx';
 import HistoryPage from './components/History.jsx';
-import { createService as createServiceApi, deleteService as deleteServiceApi, getProfile, getQueueEntry, joinQueue as joinQueueApi, leaveQueue as leaveQueueApi, listQueues, listServices as listServicesApi, loginAccount, moveQueueEntry, registerAccount, removeQueueEntry, serveNextInQueue, updateService as updateServiceApi } from './api.js';
+import { createService as createServiceApi, deleteService as deleteServiceApi, getProfile, getQueueEntry, getRecommendations, joinQueue as joinQueueApi, leaveQueue as leaveQueueApi, listQueues, listServices as listServicesApi, loginAccount, moveQueueEntry, registerAccount, removeQueueEntry, serveNextInQueue, updateService as updateServiceApi } from './api.js';
 import { getSession, saveSession, validateAuth } from './auth.js';
 import { addNotification, markAllRead, syncNotifications, useNotifications } from './notifications.js';
 import { applyQueueViews, createServiceId, findService, getActiveQueue, loadServices, queueWaitMinutes, resolveQueue, saveActiveQueue, saveServices, waitingCount } from './queueData.js';
@@ -170,14 +170,41 @@ function UserDashboard({ services, queue, onJoin, joiningServiceId, serverAvaila
   );
 }
 
-function JoinQueuePage({ services, queue, onJoin, onLeave, joiningServiceId, serverAvailable }) {
+// Side-by-side estimated waits for joining each service now, fastest available first.
+function WaitComparison({ comparison, fastestServiceId }) {
+  if (comparison.length < 2) return null;
+  const longest = Math.max(1, ...comparison.map(row => row.estimatedWaitMinutes));
+  return (
+    <section className="wait-comparison" aria-labelledby="wait-comparison-title">
+      <div className="wait-comparison-heading"><div><p className="eyebrow">COMPARE WAIT TIMES</p><h2 id="wait-comparison-title">If you joined right now</h2></div><span><Zap size={14} />Updates live</span></div>
+      <ul>
+        {comparison.map(row => (
+          <li key={row.serviceId} className={row.available ? '' : 'unavailable'}>
+            <span className="wait-comparison-name">{row.serviceName}{row.serviceId === fastestServiceId && <em>Fastest</em>}</span>
+            <span className="wait-comparison-bar" aria-hidden="true"><span style={{ width: `${row.available ? Math.max(3, (row.estimatedWaitMinutes / longest) * 100) : 0}%` }} /></span>
+            <span className="wait-comparison-value">{row.available ? `~${row.estimatedWaitMinutes} min` : row.unavailableReason === 'closed' ? 'Closed' : 'Unavailable'}</span>
+            {!row.available && <small>{row.availabilityMessage}</small>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function JoinQueuePage({ services, queue, recommendations, onJoin, onLeave, joiningServiceId, serverAvailable }) {
   const active = queue && (queue.status === 'waiting' || queue.status === 'almost-ready') ? queue : null;
   if (!services.length) {
     return <div className="empty-state"><div className="empty-icon"><Users size={26} /></div><h2>No services available</h2><p>Services will appear here when an administrator adds them.</p></div>;
   }
+  // Only offer a switch to services this page knows about, so "Join instead" always has a target.
+  const bestAlternative = serviceId => (recommendations?.recommendations?.[serviceId] || [])
+    .map(item => ({ ...item, service: findService(services, item.serviceId) }))
+    .find(item => item.service) || null;
   return (
     <div className="service-list">
+      {recommendations?.services && <WaitComparison comparison={recommendations.services} fastestServiceId={recommendations.fastestServiceId} />}
       {services.map(service => {
+        const suggestion = active ? null : bestAlternative(service.id);
         const alreadyJoined = active?.serviceId === service.id;
         const isClosed = !service.isOpen;
         const waiting = waitingCount(service);
@@ -185,6 +212,17 @@ function JoinQueuePage({ services, queue, onJoin, onLeave, joiningServiceId, ser
           <article className="service-card" key={service.id}>
             <div className="service-card-main"><div className="service-tags"><span className="service-category">{service.category}</span><span className={`priority-pill ${service.priority}`}>{service.priority} priority</span></div><h2>{service.name}</h2><p><MapPin size={15} />{service.location}</p><p className="service-description">{service.description}</p><div className="service-meta"><span><Users size={15} />{waiting} {waiting === 1 ? 'person' : 'people'} waiting</span><span><Clock3 size={15} />~{queueWaitMinutes(service)} min wait</span><span><Timer size={15} />{service.averageMinutes} min per visit</span></div></div>
             <div className="service-card-action"><span className={`open-status ${isClosed ? 'closed' : ''}`}><span />{isClosed ? 'Closed for now' : `Open until ${service.openUntil}`}</span>{alreadyJoined ? <div className="queue-card-actions"><button className="primary-button" disabled><Check size={17} />In your queue</button><button className="text-button danger" onClick={onLeave}>Leave queue</button></div> : <button className="primary-button" onClick={() => !isClosed && serverAvailable && onJoin(service)} disabled={!serverAvailable || Boolean(active) || isClosed || joiningServiceId === service.id}>{isClosed ? 'Closed' : !serverAvailable ? 'Service unavailable' : active ? 'Leave current queue to join' : joiningServiceId === service.id ? 'Joining…' : 'Join queue'}{serverAvailable && !active && !isClosed && joiningServiceId !== service.id && <ArrowRight size={17} />}</button>}</div>
+            {suggestion && (
+              <aside className="service-recommendation" aria-label={`Faster alternative to ${service.name}`}>
+                <Sparkles size={17} />
+                <div>
+                  <strong>{suggestion.timeSavedMinutes !== null ? `Save ~${suggestion.timeSavedMinutes} min with ${suggestion.serviceName}` : `Try ${suggestion.serviceName} instead`}</strong>
+                  <p>~{suggestion.estimatedWaitMinutes} min wait · {suggestion.waitingCount} {suggestion.waitingCount === 1 ? 'person' : 'people'} waiting{suggestion.location ? ` · ${suggestion.location}` : ''}</p>
+                  <small>{suggestion.reasons.filter(reason => !reason.startsWith('About ')).join(' · ')}</small>
+                </div>
+                <button type="button" className="service-preview-action" onClick={() => serverAvailable && onJoin(suggestion.service)} disabled={!serverAvailable || Boolean(joiningServiceId)}>{joiningServiceId === suggestion.serviceId ? 'Joining…' : <>Join instead<ArrowRight size={15} /></>}</button>
+              </aside>
+            )}
           </article>
         );
       })}
@@ -245,6 +283,7 @@ function WorkspacePage({ session }) {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [joinMessage, setJoinMessage] = useState('');
   const [joiningServiceId, setJoiningServiceId] = useState(null);
+  const [recommendations, setRecommendations] = useState(null);
   const joiningRef = useRef(null);
   const { notifications, unreadCount } = useNotifications(session);
   const queue = resolveQueue(services, activeQueue, activeEntry);
@@ -281,6 +320,8 @@ function WorkspacePage({ session }) {
     syncNotifications(session).catch(() => {});
     mergeQueueViews(views);
     if (session.role !== 'user' || generation !== queueGeneration.current) return;
+    // Recommendations are a bonus: if they fail, the Join Queue page simply shows no suggestions.
+    getRecommendations(session.token).then(setRecommendations, () => setRecommendations(null));
 
     const current = activeQueueRef.current;
     if (!current) {
@@ -517,7 +558,7 @@ function WorkspacePage({ session }) {
         </div>
       )}
       {userPage && dashboard ? <UserDashboard services={services} queue={queue} onJoin={joinQueue} joiningServiceId={joiningServiceId} serverAvailable={!serviceApiError && services.every(service => service.serverBacked)} notifications={notifications} unreadCount={unreadCount} onMarkAllRead={() => markAllRead(session)} /> : null}
-      {userPage && location.pathname === '/user/join' ? <JoinQueuePage services={services} queue={queue} onJoin={joinQueue} onLeave={() => setLeaveConfirmOpen(true)} joiningServiceId={joiningServiceId} serverAvailable={!serviceApiError && services.every(service => service.serverBacked)} /> : null}
+      {userPage && location.pathname === '/user/join' ? <JoinQueuePage services={services} queue={queue} recommendations={recommendations} onJoin={joinQueue} onLeave={() => setLeaveConfirmOpen(true)} joiningServiceId={joiningServiceId} serverAvailable={!serviceApiError && services.every(service => service.serverBacked)} /> : null}
       {userPage && location.pathname === '/user/status' ? <QueueStatusPage queue={queue} onRefresh={refreshQueueStatus} onLeave={() => setLeaveConfirmOpen(true)} onStartAnother={startAnotherQueue} joinMessage={joinMessage} /> : null}
       {userPage && location.pathname === '/user/history' ? <HistoryPage session={session} /> : null}
       {userPage && location.pathname === '/user/settings' ? <AccountSettings session={session} profile={profile} onProfileSaved={setProfile} /> : null}
