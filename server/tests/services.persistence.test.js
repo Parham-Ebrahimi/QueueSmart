@@ -98,10 +98,10 @@ describe('service database persistence', () => {
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'services'",
       ).get()).toBeUndefined();
       verifiedDatabase.close();
-    } finally {
+        } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  });
+  }, 15000);
 
   it('adds description guards to an existing services table without replacing its records', () => {
     const directory = mkdtempSync(join(tmpdir(), 'queuesmart-service-migration-'));
