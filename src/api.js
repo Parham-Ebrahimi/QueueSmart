@@ -82,6 +82,15 @@ export function getServiceWaitTime(id, position, token) {
   return apiRequest(`/queues/${encodeURIComponent(id)}/wait-time?position=${encodeURIComponent(position)}`, { token });
 }
 
+// Recommendations: live wait comparison across services plus faster compatible alternatives for each.
+export function getRecommendations(token) {
+  return apiRequest('/recommendations', { token });
+}
+
+export function getServiceRecommendations(id, token) {
+  return apiRequest(`/services/${encodeURIComponent(id)}/recommendations`, { token });
+}
+
 // Queues: administrators get every waiting entry, users get counts plus their own entry (myEntry).
 export async function listQueues(token) {
   const { queues } = await apiRequest('/queues', { token });

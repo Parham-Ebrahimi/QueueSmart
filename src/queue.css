@@ -57,3 +57,23 @@
 .settings-feedback.success{color:#188168}.settings-feedback.error{color:#b24743}
 @media(max-width:850px){.current-queue-card{grid-template-columns:minmax(0,1fr) auto}.current-queue-card>.primary-button{grid-column:1/-1;justify-self:start}.service-card{align-items:flex-start}.service-card-action .primary-button{min-width:150px}}
 @media(max-width:600px){.current-queue-card{grid-template-columns:1fr;gap:18px;padding:19px}.current-queue-position{padding:0;border:0}.current-queue-card>.primary-button{grid-column:auto}.dashboard-callout{align-items:flex-start;flex-direction:column;padding:21px}.service-preview-grid{grid-template-columns:1fr}.service-card{flex-direction:column;padding:18px}.service-card-action{width:100%;flex-direction:row;align-items:center;justify-content:space-between;gap:12px}.service-card-action .primary-button{min-width:0;min-height:40px;padding:0 12px;font-size:11px}.queue-card-actions{align-items:flex-end}.queue-card-actions .primary-button{min-width:0}.service-meta{flex-wrap:wrap;gap:12px}.queue-status-card{padding:20px}.queue-status-top h2{font-size:18px}.queue-ticket{padding:8px}.queue-ticket strong{font-size:10px}.queue-status-stats>div{padding:0 9px}.queue-status-stats span{font-size:10px}.queue-status-stats strong{font-size:13px}.queue-status-actions{align-items:flex-start;flex-direction:column;gap:10px}.confirm-dialog{padding:20px}.confirm-dialog>div{gap:13px}.account-settings-card{padding:20px}.account-settings-fields{grid-template-columns:1fr;gap:0}.account-settings-actions{align-items:flex-start;flex-direction:column;gap:12px}.section-heading{align-items:flex-start;gap:14px}.section-heading>a{white-space:nowrap}}
+/* Wait-time comparison and service recommendations on the Join Queue page */
+.service-card{flex-wrap:wrap}
+.wait-comparison{padding:20px 23px;border:1px solid #e2e9e9;border-radius:7px;background:#fff}
+.wait-comparison-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:14px}
+.wait-comparison-heading .eyebrow{margin-bottom:6px}.wait-comparison-heading h2{font-family:Manrope,Arial,sans-serif;font-size:16px;font-weight:800;margin:0}
+.wait-comparison-heading>span{display:flex;align-items:center;gap:5px;color:#7d8f92;font-size:11px}.wait-comparison-heading>span svg{color:#2eaa9a}
+.wait-comparison ul{display:flex;flex-direction:column;gap:9px;margin:0;padding:0;list-style:none}
+.wait-comparison li{display:grid;grid-template-columns:minmax(120px,1.3fr) minmax(80px,2fr) 80px;align-items:center;gap:12px;font-size:12px}
+.wait-comparison-name{display:flex;align-items:center;gap:7px;min-width:0;color:#17343a;font-weight:700}
+.wait-comparison-name em{padding:2px 6px;border-radius:4px;background:#e9f4f1;color:#187b71;font-size:9px;font-style:normal;font-weight:800;letter-spacing:.3px;text-transform:uppercase}
+.wait-comparison-bar{height:7px;overflow:hidden;border-radius:20px;background:#eef3f2}.wait-comparison-bar>span{display:block;height:100%;border-radius:20px;background:#2eaa9a;transition:width .25s ease}
+.wait-comparison-value{color:#31575b;font-weight:700;text-align:right}
+.wait-comparison li small{grid-column:1/-1;margin-top:-5px;color:#a0706b;font-size:10px}
+.wait-comparison li.unavailable .wait-comparison-name,.wait-comparison li.unavailable .wait-comparison-value{color:#94a3a5}
+.service-recommendation{display:flex;flex-basis:100%;align-items:center;gap:12px;padding:12px 14px;border:1px solid #d4ebe2;border-radius:6px;background:#f3faf7}
+.service-recommendation>svg{flex:none;color:#2eaa9a}.service-recommendation>div{flex:1;min-width:0}
+.service-recommendation strong{display:block;color:#17604f;font-size:12px}
+.service-recommendation p{margin:3px 0 0;color:#5d7478;font-size:11px}.service-recommendation small{display:block;margin-top:3px;color:#7d8f92;font-size:10px}
+.service-recommendation .service-preview-action{flex:none;margin-top:0}
+@media(max-width:600px){.wait-comparison{padding:17px}.wait-comparison li{grid-template-columns:1fr 70px}.wait-comparison-bar{grid-column:1/-1;grid-row:2}.service-recommendation{flex-wrap:wrap}.service-recommendation .service-preview-action{width:100%}}

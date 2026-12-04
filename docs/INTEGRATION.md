@@ -14,6 +14,7 @@ Notes from wiring the frontend to the Person 1–3 APIs and adding the notificat
 | History | `GET /api/users/:userId/history` |
 | Notifications | `GET /api/users/:userId/notifications` |
 | Admin reports | `GET /api/reports/overview`, `/participation`, `/services`, `/export` |
+| Wait comparison + recommendations (Join Queue) | `GET /api/recommendations`, `GET /api/services/:id/recommendations` |
 
 The Vite dev server proxies `/api` to `http://127.0.0.1:4000`. Both `npm run dev` (repo root) and `npm start` (in `server/`) need to be running.
 
@@ -43,6 +44,16 @@ Service create / edit / open / close notices still stay in the browser. Those ar
 6. **Malformed IDs use the shared validation error.** Spaces or symbols in `:userId` / `:serviceId` return `400` with `details`, not `404`. The frontend always sends ids it got from the API.
 
 7. **No email or SMS.** Notices are JSON for the in-app center. They are also printed to the server log outside of tests.
+
+## Service recommendations
+
+Code: `server/src/modules/recommendations/`. Both endpoints need a signed-in user or admin and accept an optional `?limit=` (1–10, default 3).
+
+- **Wait comparison.** For every service: `waitingCount × expectedDuration`, the wait for someone joining now (same formula as the queue view). `GET /api/recommendations` returns these rows sorted available-first, shortest wait first, plus `fastestServiceId`.
+- **Compatibility.** Two services are interchangeable if they share a non-empty `category` (case-insensitive) or their name + description keywords overlap by at least 20% (Jaccard; common words like "service" and "desk" are ignored). Each suggestion lists its `reasons`.
+- **Availability.** A service is unavailable if it is closed (`isOpen: false`), already past `openUntil`, or the wait would run past `openUntil` (server local time). Unavailable services are flagged in the comparison and never recommended.
+- **Recommendation rule.** An alternative must be compatible, available, and save at least 5 minutes (`timeSavedMinutes`). If the chosen service itself is unavailable, every compatible available service is offered with `timeSavedMinutes: null`.
+- **UI.** The Join Queue page shows a "Compare wait times" panel and, under each service with a faster match, a "Save ~N min with X" strip with a **Join instead** button. Suggestions are refreshed on the same 5-second poll as queues and hidden while the user is already in a queue.
 
 ## Reporting and historical wait times
 
