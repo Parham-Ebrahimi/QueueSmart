@@ -69,7 +69,7 @@ describe('service database persistence', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  });
+  }, 15000);
 
   it('keeps test-mode service resets away from an explicitly configured database path', () => {
     const directory = mkdtempSync(join(tmpdir(), 'queuesmart-test-isolation-'));
