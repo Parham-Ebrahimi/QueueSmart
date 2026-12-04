@@ -1,4 +1,5 @@
 import { getDatabase } from '../../data/database.js';
+import { getCompletedVisitTiming } from '../../utils/visitTiming.js';
 
 const participationSql = `WITH participation AS (
   SELECT e.entry_id AS entryId, e.user_id AS userId, COALESCE(h.service_id, q.service_id) AS serviceId,
@@ -26,13 +27,8 @@ SELECT entryId, userId, userName, serviceId, serviceName, joinedAt, status, posi
 FROM participation`;
 
 function validDuration(row) {
-  if (row.status !== 'served' || !row.joinedAt || !row.serviceStartedAt || !row.servedAt) return null;
-  const joined = Date.parse(row.joinedAt);
-  const started = Date.parse(row.serviceStartedAt);
-  const served = Date.parse(row.servedAt);
-  if (!Number.isFinite(joined) || !Number.isFinite(started) || !Number.isFinite(served)) return null;
-  if (started < joined || served < started) return null;
-  return Math.round(((started - joined) / 60000) * 100) / 100;
+  const timing = row.status === 'served' && getCompletedVisitTiming(row);
+  return timing ? Math.round(timing.waitMinutes * 100) / 100 : null;
 }
 
 function getParticipationRows(filters) {

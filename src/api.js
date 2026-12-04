@@ -52,7 +52,7 @@ export function changePassword(details, token) {
 }
 
 function toServicePayload(service) {
-  const { queue, served, averageMinutes, serverBacked, ...fields } = service;
+  const { queue, served, averageMinutes, serverBacked, estimatedWaitMinutes, ...fields } = service;
   return { ...fields, expectedDuration: service.expectedDuration ?? averageMinutes };
 }
 
@@ -112,8 +112,12 @@ export async function getQueueEntry(serviceId, entryId, token) {
   return entry;
 }
 
-export function serveNextInQueue(serviceId, token) {
-  return apiRequest(`/queues/${encodeURIComponent(serviceId)}/serve-next`, { method: 'POST', token });
+export function startQueueService(serviceId, entryId, token) {
+  return apiRequest(`/queues/${encodeURIComponent(serviceId)}/entries/${encodeURIComponent(entryId)}/start`, { method: 'POST', token });
+}
+
+export function serveNextInQueue(serviceId, token, entryId) {
+  return apiRequest(`/queues/${encodeURIComponent(serviceId)}/serve-next`, { method: 'POST', body: { entryId }, token });
 }
 
 export function removeQueueEntry(serviceId, entryId, token) {

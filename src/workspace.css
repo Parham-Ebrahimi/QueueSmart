@@ -113,7 +113,7 @@
 .queue-manager-header .admin-card-header{margin-bottom:8px;flex-wrap:wrap}
 .queue-manager-header .admin-card-header strong{font-size:20px}
 .queue-manager-location{display:flex;align-items:center;gap:6px;margin:0;color:#7a8f90;font-size:13px}
-.queue-manager-actions{display:flex;flex:none;align-items:center;gap:10px}
+.queue-manager-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .queue-manager-actions .secondary-button{min-height:42px;gap:7px}
 .queue-manager-actions .primary-button{min-height:42px;gap:7px;font-size:13px}
 .queue-manager-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:22px 0;padding:17px 0;border-top:1px solid #e8eeee;border-bottom:1px solid #e8eeee}

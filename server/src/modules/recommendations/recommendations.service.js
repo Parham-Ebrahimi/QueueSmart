@@ -1,6 +1,7 @@
 import { countWaitingByService } from '../../data/queueStore.js';
 import { findServiceById, listServices } from '../../data/serviceStore.js';
 import ApiError from '../../utils/ApiError.js';
+import { getWaitTimePrediction } from '../queues/waitTime.service.js';
 
 // Intelligent queue recommendations: compare the wait for joining each service now, find services
 // that do similar work, and suggest the ones that are open and can serve the visitor sooner.
@@ -74,10 +75,21 @@ export function serviceAvailability(service, estimatedWaitMinutes, now = new Dat
   return { available: true, reason: null, message: null };
 }
 
+function historicalEstimator(now) {
+  const estimates = new Map();
+  return (service, waitingCount) => {
+    if (waitingCount === 0) return 0;
+    if (!estimates.has(service.id)) {
+      estimates.set(service.id, getWaitTimePrediction(service, now).estimate(waitingCount));
+    }
+    return estimates.get(service.id);
+  };
+}
+
 // One row of the wait-time comparison: the wait a visitor would face by joining now.
-function waitSnapshot(service, waitingCounts, now) {
+function waitSnapshot(service, waitingCounts, now, estimateWait) {
   const waitingCount = waitingCounts.get(service.id) ?? 0;
-  const estimatedWaitMinutes = waitingCount * service.expectedDuration;
+  const estimatedWaitMinutes = estimateWait?.(service, waitingCount) ?? waitingCount * service.expectedDuration;
   const availability = serviceAvailability(service, estimatedWaitMinutes, now);
   return {
     serviceId: service.id,
@@ -103,14 +115,14 @@ function byWait(a, b) {
 
 // Alternatives to `base`, best first. When the chosen service can be joined, an alternative must save
 // at least MIN_TIME_SAVED_MINUTES; when it cannot, every compatible service that is available is offered.
-export function recommendAlternatives(base, services, waitingCounts, { now = new Date(), limit = DEFAULT_RECOMMENDATION_LIMIT } = {}) {
-  const current = waitSnapshot(base, waitingCounts, now);
+export function recommendAlternatives(base, services, waitingCounts, { now = new Date(), limit = DEFAULT_RECOMMENDATION_LIMIT, estimateWait } = {}) {
+  const current = waitSnapshot(base, waitingCounts, now, estimateWait);
   const alternatives = [];
   for (const candidate of services) {
     if (candidate.id === base.id) continue;
     const match = compareServices(base, candidate);
     if (!match.compatible) continue;
-    const snapshot = waitSnapshot(candidate, waitingCounts, now);
+    const snapshot = waitSnapshot(candidate, waitingCounts, now, estimateWait);
     if (!snapshot.available) continue;
 
     const timeSavedMinutes = current.available ? current.estimatedWaitMinutes - snapshot.estimatedWaitMinutes : null;
@@ -132,10 +144,11 @@ export function recommendAlternatives(base, services, waitingCounts, { now = new
 export function getRecommendationOverview({ now = new Date(), limit = DEFAULT_RECOMMENDATION_LIMIT } = {}) {
   const services = listServices();
   const waitingCounts = countWaitingByService();
-  const comparison = services.map(service => waitSnapshot(service, waitingCounts, now)).sort(byWait);
+  const estimateWait = historicalEstimator(now);
+  const comparison = services.map(service => waitSnapshot(service, waitingCounts, now, estimateWait)).sort(byWait);
   const recommendations = {};
   for (const service of services) {
-    const { alternatives } = recommendAlternatives(service, services, waitingCounts, { now, limit });
+    const { alternatives } = recommendAlternatives(service, services, waitingCounts, { now, limit, estimateWait });
     if (alternatives.length) recommendations[service.id] = alternatives;
   }
   const fastest = comparison.find(row => row.available) || null;
@@ -152,6 +165,6 @@ export function getRecommendationOverview({ now = new Date(), limit = DEFAULT_RE
 export function getServiceRecommendations(serviceId, { now = new Date(), limit = DEFAULT_RECOMMENDATION_LIMIT } = {}) {
   const base = findServiceById(serviceId);
   if (!base) throw ApiError.notFound('Service not found.');
-  const result = recommendAlternatives(base, listServices(), countWaitingByService(), { now, limit });
+  const result = recommendAlternatives(base, listServices(), countWaitingByService(), { now, limit, estimateWait: historicalEstimator(now) });
   return { ...result, minTimeSavedMinutes: MIN_TIME_SAVED_MINUTES, generatedAt: now.toISOString() };
 }

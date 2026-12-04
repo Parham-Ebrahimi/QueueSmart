@@ -9,6 +9,7 @@ import {
   moveEntry as moveQueueEntry,
   removeEntry as removeQueueEntry,
   serveNext as serveNextEntry,
+  startService as startQueueService,
 } from './queues.service.js';
 import { isValidId, validateJoin, validateMove } from './queues.validation.js';
 
@@ -52,8 +53,16 @@ export function leave(req, res) {
 // POST /api/queues/:serviceId/serve-next -> { served, queue }
 export function serveNext(req, res) {
   assertIds(req.params);
-  const served = serveNextEntry(req.params.serviceId);
+  const entryId = req.body?.entryId;
+  assertIds({ entryId });
+  const served = serveNextEntry(req.params.serviceId, entryId);
   res.json({ served, queue: getQueueView(req.params.serviceId, req.user) });
+}
+
+export function startService(req, res) {
+  assertIds(req.params);
+  startQueueService(req.params.serviceId, req.params.entryId);
+  res.json({ queue: getQueueView(req.params.serviceId, req.user) });
 }
 
 // GET /api/queues/:serviceId/entries/:entryId -> { entry }

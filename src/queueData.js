@@ -60,6 +60,9 @@ export function estimateWait(service, position) {
 }
 
 export function queueWaitMinutes(service) {
+  if (Number.isSafeInteger(service?.estimatedWaitMinutes) && service.estimatedWaitMinutes >= 0) {
+    return service.estimatedWaitMinutes;
+  }
   const duration = service?.expectedDuration ?? service?.averageMinutes;
   if (!Number.isSafeInteger(duration) || duration < 1) return 0;
   const estimate = waitingCount(service) * duration;
@@ -98,12 +101,13 @@ export function resolveQueue(services, activeQueue, entry) {
     return { ...activeQueue, service, position: 0, status: current.status === 'served' ? 'served' : 'removed', waitMinutes: 0 };
   }
   const position = current?.position || activeQueue.initialPosition;
-  const waitMinutes = current ? current.estimatedWaitMinutes : estimateWait(service, position);
-  return { ...activeQueue, service, position, status: statusForPosition(position), waitMinutes };
+  const waitMinutes = current?.estimatedWaitMinutes ?? estimateWait(service, position);
+  return { ...activeQueue, service, position, status: statusForPosition(position), waitMinutes, serviceStartedAt: current?.serviceStartedAt };
 }
 
 function toVisitor(entry) {
-  return { id: entry.id, name: entry.name, email: entry.email, priority: entry.priority, joinedAt: entry.joinedAt, isMember: true };
+  return { id: entry.id, name: entry.name, email: entry.email, priority: entry.priority, joinedAt: entry.joinedAt,
+    serviceStartedAt: entry.serviceStartedAt, estimatedWaitMinutes: entry.estimatedWaitMinutes, isMember: true };
 }
 
 // Merges queue views from the API into the matching services. Services without a view are left as they are.
@@ -114,8 +118,9 @@ export function applyQueueViews(services, views) {
     return {
       ...service,
       waitingCount: view.waitingCount,
+      estimatedWaitMinutes: view.estimatedWaitMinutes,
       queue: (view.entries || []).map(toVisitor),
-      served: (view.recentlyServed || []).map(entry => ({ ...toVisitor(entry), servedAt: entry.endedAt })),
+      served: (view.recentlyServed || []).map(entry => ({ ...toVisitor(entry), servedAt: entry.servedAt ?? entry.endedAt })),
     };
   });
 }

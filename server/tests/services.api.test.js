@@ -296,6 +296,13 @@ describe('GET /api/queues/:id/wait-time', () => {
       position,
       expectedDuration: 12,
       estimatedWaitMinutes,
+      prediction: {
+        source: 'expected-duration',
+        sampleCount: 0,
+        historicalSampleCount: 0,
+        averageHistoricalWaitMinutes: null,
+        averageHistoricalServiceMinutes: null,
+      },
     });
   });
 

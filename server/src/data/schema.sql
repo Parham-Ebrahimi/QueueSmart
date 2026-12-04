@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS queue_history (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS queue_history_by_user ON queue_history (user_id, ended_at);
+CREATE INDEX IF NOT EXISTS queue_history_served_by_service ON queue_history (service_id) WHERE outcome = 'served';
 
 -- In-app notices. status is "sent" until the user marks them read ("viewed").
 CREATE TABLE IF NOT EXISTS notifications (
